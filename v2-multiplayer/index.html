@@ -876,7 +876,7 @@
 
     <div class="panel" id="adminPanel" style="display:none">
       <h4>Controles do Mestre (admin)</h4>
-      <div class="row">
+      <div class="row" id="admModelRow">
         <label class="field" style="flex:1"><span>Modelo da IA</span>
           <select id="admModel">
             <option value="claude-haiku-4-5">Haiku — barato e rápido</option>
@@ -884,6 +884,8 @@
           </select>
         </label>
       </div>
+      <!-- mesmo seletor de motor do painel em partida -->
+      <div id="admEngineBox" style="margin-bottom:14px"></div>
       <label class="chk" style="margin-bottom:14px"><input type="checkbox" id="admGm"> <span>Modo Mestre (edição manual de fichas)</span></label>
       <button class="btn block" id="startBtn" disabled>Iniciar a partida</button>
       <p class="note" id="startNote"></p>
@@ -1095,31 +1097,8 @@
         <button class="btn ghost" id="gmCloseBtn" style="padding:6px 12px">✕</button>
       </div>
 
-      <div class="gm-sec">
-        <label class="field" style="margin-bottom:0"><span>Motor da IA</span>
-          <select id="gmProvider">
-            <option value="anthropic">Anthropic (nuvem) — padrão</option>
-            <option value="ollama">Ollama (local, grátis)</option>
-          </select>
-        </label>
-        <div class="note">Vale só para <b>este dispositivo</b>, não para a sala: como a engine roda no seu cliente, só a sua máquina precisa ter o Ollama. Para os outros jogadores nada muda.</div>
-        <div id="gmOllamaBox" class="hide" style="margin-top:10px">
-          <label class="field" style="margin-bottom:0"><span>Endereço do Ollama</span>
-            <input id="gmOllamaUrl" type="text" placeholder="http://localhost:11434" autocomplete="off">
-          </label>
-          <label class="field" style="margin-bottom:0;margin-top:8px"><span>Modelo local</span>
-            <input id="gmOllamaModel" type="text" placeholder="qwen2.5:7b-instruct" list="gmOllamaModels" autocomplete="off">
-            <datalist id="gmOllamaModels"></datalist>
-          </label>
-          <button class="btn ghost block" id="gmOllamaTestBtn" style="margin-top:8px">🔌 Testar conexão</button>
-          <div class="note" id="gmOllamaNote" style="margin-top:6px"></div>
-          <label class="field" style="margin:10px 0 0;flex-direction:row;align-items:center;gap:10px;cursor:pointer">
-            <input type="checkbox" id="gmCreationCloud" style="width:18px;height:18px;flex:0 0 auto;cursor:pointer">
-            <span style="cursor:pointer">☁ Criar personagens pela nuvem</span>
-          </label>
-          <div class="note">Recomendado. Montar a ficha exige um JSON exato que o modelo local acerta só ~77% das vezes — e acontece uma vez por jogador, custando centavos. A partida inteira continua no Ollama.</div>
-        </div>
-      </div>
+      <!-- seletor de motor: montado por mountEngineSelector('gm', ...) no mp.js -->
+      <div class="gm-sec" id="gmEngineBox"></div>
 
       <div class="gm-sec" id="gmModelSec">
         <label class="field" style="margin-bottom:0"><span>Modelo da IA (Mestre)</span>
@@ -1227,13 +1206,13 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
-<script src="ai.js?v=20260627ay"></script>
-<script src="rules.js?v=20260627ay"></script>
-<script src="i18n.js?v=20260627ay"></script>
-<script src="campaign.js?v=20260627ay"></script>
-<script src="tactical-maps.js?v=20260627ay"></script>
-<script src="creation-mp.js?v=20260627ay"></script>
-<script src="sfx.js?v=20260627ay"></script>
-<script src="mp.js?v=20260627ay"></script>
+<script src="ai.js?v=20260802a"></script>
+<script src="rules.js?v=20260802a"></script>
+<script src="i18n.js?v=20260802a"></script>
+<script src="campaign.js?v=20260802a"></script>
+<script src="tactical-maps.js?v=20260802a"></script>
+<script src="creation-mp.js?v=20260802a"></script>
+<script src="sfx.js?v=20260802a"></script>
+<script src="mp.js?v=20260802a"></script>
 </body>
 </html>

@@ -1988,6 +1988,9 @@ function renderRoom(){
     ap.style.display='';
     $('#admModel').value = ROOM.model;
     $('#admModel').onchange = ()=> updateRoom({ model: $('#admModel').value });
+    // motor da IA já no lobby: sem isso a opção do Ollama só aparecia depois de
+    // a partida começar, no painel do Mestre — pouco descobrível.
+    if (!$('#admProvider')) mountEngineSelector('adm', '#admEngineBox'); else renderEngineSelector('adm');
     $('#admGm').checked = !!ROOM.gm_mode;
     $('#admGm').onchange = ()=> updateRoom({ gm_mode: $('#admGm').checked });
     const allReady = players.length>0 && players.every(m=>m.ready && m.sheet);
@@ -2141,11 +2144,7 @@ function enterGame(){
     $('#gmModalBack').onclick = e => { if (e.target === $('#gmModalBack')) closeGmModal(); };
     $('#gmModel').onchange = () => updateRoom({ model: $('#gmModel').value });
     // motor da IA: preferência DESTE dispositivo (só a engine do admin chama a IA)
-    $('#gmProvider').onchange = () => { AI.setProvider($('#gmProvider').value); renderGmModal(); };
-    $('#gmOllamaUrl').onchange   = () => { AI.setOllamaUrl($('#gmOllamaUrl').value); gmOllamaTest(); };
-    $('#gmOllamaModel').onchange = () => AI.setOllamaModel($('#gmOllamaModel').value);
-    $('#gmOllamaTestBtn').onclick = gmOllamaTest;
-    $('#gmCreationCloud').onchange = () => AI.setCreationOnCloud($('#gmCreationCloud').checked);
+    mountEngineSelector('gm', '#gmEngineBox');
     { const ec=$('#gmEconomy'); if(ec) ec.onchange = () => mpSetEconomy(ec.checked); }
     $$('#gmLangOpts [data-lang]').forEach(b => b.onclick = () => gmSetLang(b.dataset.lang));
     $('#gmSkipBtn').onclick = gmSkipTurn;
@@ -2865,9 +2864,66 @@ function openGmModal(){
 }
 function closeGmModal(){ $('#gmModalBack').classList.remove('open'); }
 
+// ---------------- SELETOR DE MOTOR DA IA (lobby e partida) ----------------
+// Mesmo componente montado em dois lugares, com ids prefixados: 'adm' no lobby
+// (antes de iniciar) e 'gm' no painel do Mestre (durante a partida).
+// A seção do modelo da nuvem some quando o motor é o Ollama — ela não se aplica.
+const ENGINE_MOUNTS = { gm: '#gmModelSec', adm: '#admModelRow' };
+
+function engineSelectorHTML(p){
+  return `
+    <label class="field" style="margin-bottom:0"><span>Motor da IA</span>
+      <select id="${p}Provider">
+        <option value="anthropic">Anthropic (nuvem) — padrão</option>
+        <option value="ollama">Ollama (local, grátis)</option>
+      </select>
+    </label>
+    <div class="note">Vale só para <b>este dispositivo</b>, não para a sala: como a engine roda no seu cliente, só a sua máquina precisa ter o Ollama. Para os outros jogadores nada muda.</div>
+    <div id="${p}OllamaBox" class="hide" style="margin-top:10px">
+      <label class="field" style="margin-bottom:0"><span>Endereço do Ollama</span>
+        <input id="${p}OllamaUrl" type="text" placeholder="http://localhost:11434" autocomplete="off">
+      </label>
+      <label class="field" style="margin-bottom:0;margin-top:8px"><span>Modelo local</span>
+        <input id="${p}OllamaModel" type="text" placeholder="qwen2.5:7b-instruct" list="${p}OllamaModels" autocomplete="off">
+        <datalist id="${p}OllamaModels"></datalist>
+      </label>
+      <button class="btn ghost block" id="${p}OllamaTestBtn" style="margin-top:8px" type="button">🔌 Testar conexão</button>
+      <div class="note" id="${p}OllamaNote" style="margin-top:6px"></div>
+      <label class="field" style="margin:10px 0 0;flex-direction:row;align-items:center;gap:10px;cursor:pointer">
+        <input type="checkbox" id="${p}CreationCloud" style="width:18px;height:18px;flex:0 0 auto;cursor:pointer">
+        <span style="cursor:pointer">☁ Criar personagens pela nuvem</span>
+      </label>
+      <div class="note">Recomendado. Montar a ficha exige um JSON exato que o modelo local acerta só ~77% das vezes — e acontece uma vez por jogador, custando centavos. A partida inteira continua no Ollama.</div>
+    </div>`;
+}
+
+function mountEngineSelector(p, containerSel){
+  const box = $(containerSel);
+  if (!box) return;
+  box.innerHTML = engineSelectorHTML(p);
+  $(`#${p}Provider`).onchange      = () => { AI.setProvider($(`#${p}Provider`).value); renderEngineSelector(p); };
+  $(`#${p}OllamaUrl`).onchange     = () => { AI.setOllamaUrl($(`#${p}OllamaUrl`).value); engineTest(p); };
+  $(`#${p}OllamaModel`).onchange   = () => AI.setOllamaModel($(`#${p}OllamaModel`).value);
+  $(`#${p}OllamaTestBtn`).onclick  = () => engineTest(p);
+  $(`#${p}CreationCloud`).onchange = () => AI.setCreationOnCloud($(`#${p}CreationCloud`).checked);
+  renderEngineSelector(p);
+}
+
+function renderEngineSelector(p){
+  if (!$(`#${p}Provider`)) return;
+  const prov = AI.provider();
+  $(`#${p}Provider`).value = prov;
+  $(`#${p}OllamaBox`).classList.toggle('hide', prov !== 'ollama');
+  $(`#${p}OllamaUrl`).value = AI.ollamaUrl();
+  $(`#${p}OllamaModel`).value = AI.ollamaModel();
+  $(`#${p}CreationCloud`).checked = AI.creationOnCloud();
+  const sec = $(ENGINE_MOUNTS[p]);
+  if (sec) sec.classList.toggle('hide', prov === 'ollama');
+}
+
 // Testa o Ollama e lista os modelos instalados no datalist.
-async function gmOllamaTest(){
-  const note = $('#gmOllamaNote');
+async function engineTest(p){
+  const note = $(`#${p}OllamaNote`);
   note.textContent = 'Consultando ' + AI.ollamaUrl() + '…';
   const h = await AI.ollamaHealth();
   if (!h.ok){
@@ -2875,24 +2931,15 @@ async function gmOllamaTest(){
                      `(<code>OLLAMA_ORIGINS=${location.origin}</code>).`;
     return;
   }
-  const dl = $('#gmOllamaModels');
-  dl.innerHTML = h.models.map(m => `<option value="${m}"></option>`).join('');
+  $(`#${p}OllamaModels`).innerHTML = h.models.map(m => `<option value="${m}"></option>`).join('');
   const atual = AI.ollamaModel();
-  const tem = h.models.includes(atual);
   note.innerHTML = `✅ Conectado. ${h.models.length} modelo(s): ${h.models.join(', ')}.` +
-                   (tem ? '' : `<br>⚠ "${atual}" não está instalado — rode <code>ollama pull ${atual}</code>.`);
+                   (h.models.includes(atual) ? '' : `<br>⚠ "${atual}" não está instalado — rode <code>ollama pull ${atual}</code>.`);
 }
 
 function renderGmModal(){
   const st = ROOM.state || {};
-  // motor da IA (preferência local, não vai pro estado da sala)
-  const prov = AI.provider();
-  $('#gmProvider').value = prov;
-  $('#gmOllamaBox').classList.toggle('hide', prov !== 'ollama');
-  $('#gmModelSec').classList.toggle('hide', prov === 'ollama');
-  $('#gmOllamaUrl').value = AI.ollamaUrl();
-  $('#gmOllamaModel').value = AI.ollamaModel();
-  $('#gmCreationCloud').checked = AI.creationOnCloud();
+  renderEngineSelector('gm');                       // motor da IA (preferência local)
   $('#gmModel').value = ROOM.model || 'claude-haiku-4-5';
   { const ec=$('#gmEconomy'); if(ec) ec.checked = mpEconomy(); }   // reflete o estado do modo econômico
   const curLang = st.gameLang || 'pt';
@@ -4081,7 +4128,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260627ay';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260802a';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();
