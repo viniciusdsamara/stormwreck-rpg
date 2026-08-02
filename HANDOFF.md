@@ -47,7 +47,9 @@ de D&D 5e — "Dragons of Stormwreck Isle" — mecanicamente fiel ao Livro do Jo
 - `index.html` — lobby (hub/sala/pendente) **+ a tela de jogo copiada do V1** (3 colunas). Lobby e criação têm CSS próprio; a tela de jogo usa o CSS do V1 portado.
 - `mp.js` — camada multiplayer: lobby, criar/entrar em sala, roster ao vivo (Realtime), início da partida, **sincronização do estado**, **engine no admin**, ações dos jogadores, render da tela de jogo no estilo V1.
 - `creation-mp.js` — criação de personagem (guiada + conversa com a IA), portada do V1, devolve a ficha via callback.
-- `rules.js`, `campaign.js`, `game.js` — **cópias** do V1 (reaproveitadas; `game.js` foi copiado mas a V2 usa principalmente rules/campaign + mp.js/creation-mp.js).
+- `ai.js` — **motor da IA**: `AI.chat()` despacha entre **Anthropic** (Edge Function `dm`) e **Ollama** (local). Também tem `repairMarkers()`, que conserta a saída de modelos locais. Único ponto de saída para a IA no V2.
+- `test-ollama.js` — mede se um modelo local consegue seguir o protocolo de marcadores. Roda no Node: `node test-ollama.js [modelo] [repetições]`.
+- `rules.js`, `campaign.js`, `game.js` — **cópias** do V1 (reaproveitadas; `game.js` foi copiado mas a V2 usa principalmente rules/campaign + mp.js/creation-mp.js). Atenção: o `index.html` do V2 **não carrega** o `game.js`.
 - `serve.js` — servidor estático de dev (porta 5180).
 - `README.md` — decisões e plano das fases.
 
@@ -104,8 +106,43 @@ de D&D 5e — "Dragons of Stormwreck Isle" — mecanicamente fiel ao Livro do Jo
 - **M3 — Estado compartilhado:** ✅ feito (admin inicia; `rooms.state`; todos entram via Realtime).
 - **M4 — Engine do admin + ações em tempo real:** ✅ construído (fila `room_actions`; admin roda a IA; passa a vez).
 - **Tela de jogo no estilo V1:** ✅ feito (layout 3 colunas portado do V1).
-- **M5 — Painel de controles do admin durante a partida:** 🔜 **PRÓXIMA** (não começou de verdade). Ideia: botão só do admin na topbar da tela de jogo abrindo um painel com: trocar **modelo da IA**, alternar **Modo Mestre** (edição manual de fichas), **pular vez** (jogador AFK), **encerrar partida**. Tudo grava no estado/sala.
+- **M5 — Painel de controles do admin durante a partida:** ✅ feito (`#gmCtrlBtn` na topbar abre o modal com modelo da IA, motor da IA, modo econômico, idioma, pular vez e encerrar partida).
 - **M6 — Polimento:** ⏳ pendente. Inclui: **espelhar os cards de rolagem para os jogadores** (hoje a engine roda no admin e só ele vê os roll-cards animados; jogadores veem o resultado já narrado no texto), reconexão, admin ausente (pausa), salvar/retomar sala, mobile, desativar cadastro público (opcional).
+
+---
+
+## 5b. Motor da IA: Anthropic ou Ollama local
+
+O V2 tem **um único ponto de saída** para a IA: `callClaudeMp` (em `creation-mp.js`), que apenas
+delega para `AI.chat()` no `ai.js`. Quem escolhe o motor é o `ai.js`:
+
+- **`anthropic`** (padrão) — Edge Function `dm`, chave no servidor, custa por token.
+- **`ollama`** — modelo local na máquina de quem roda a engine. Grátis.
+
+A escolha fica em **localStorage, por dispositivo** — não no estado da sala. Motivo: no V2 só o
+cliente do admin chama a IA, então só a máquina dele precisa ter Ollama; os outros jogadores
+recebem tudo pelo Supabase e não mudam nada. O seletor está no painel do Mestre, com campo de
+endereço, campo de modelo e um botão que testa a conexão e lista os modelos instalados.
+
+### Por que existe o `repairMarkers()`
+Modelos locais pequenos **não seguem o protocolo de marcadores de forma confiável**. Medido com
+`qwen2.5:7b-instruct` (temp 0.25) via `test-ollama.js`: só **17%** das respostas saem perfeitas.
+Os erros recorrentes são quatro — colchetes faltando, atributo por extenso (`Força`) ou em inglês
+(`DEX`), campo a mais (`[ROLL:save:SAB:12:13]`) e, o pior, **continuar narrando depois do `[ROLL]`**,
+às vezes já entregando o desfecho antes do dado (viola a regra de ouro).
+
+Com o reparo aplicado: **18/18 sem nenhuma falha grave**. Restam falhas leves — pede rolagem em
+ações triviais e quase nunca emite `[SUGESTOES:...]`.
+
+> A temperatura do Ollama é **0.25 de propósito**. A 0.8 o formato desanda. Se subir, meça de novo.
+
+### Pendências deste motor
+- **Criação de personagem via Ollama NÃO foi medida.** Ela exige JSON válido dentro de
+  `[CHARACTER]…[/CHARACTER]`, formato mais duro que os marcadores. É o maior risco em aberto.
+- **CORS no GitHub Pages não foi testado.** Funciona de `localhost` (o Ollama libera origens locais
+  por padrão), mas `https://viniciusdsamara.github.io` vai exigir `OLLAMA_ORIGINS` na máquina do admin.
+
+---
 
 ### O que AINDA NÃO foi testado ao vivo
 Tudo do V2 foi verificado por sintaxe + render no preview, mas **o fluxo multiplayer com 2 contas

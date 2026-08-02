@@ -1096,6 +1096,27 @@
       </div>
 
       <div class="gm-sec">
+        <label class="field" style="margin-bottom:0"><span>Motor da IA</span>
+          <select id="gmProvider">
+            <option value="anthropic">Anthropic (nuvem) — padrão</option>
+            <option value="ollama">Ollama (local, grátis)</option>
+          </select>
+        </label>
+        <div class="note">Vale só para <b>este dispositivo</b>, não para a sala: como a engine roda no seu cliente, só a sua máquina precisa ter o Ollama. Para os outros jogadores nada muda.</div>
+        <div id="gmOllamaBox" class="hide" style="margin-top:10px">
+          <label class="field" style="margin-bottom:0"><span>Endereço do Ollama</span>
+            <input id="gmOllamaUrl" type="text" placeholder="http://localhost:11434" autocomplete="off">
+          </label>
+          <label class="field" style="margin-bottom:0;margin-top:8px"><span>Modelo local</span>
+            <input id="gmOllamaModel" type="text" placeholder="qwen2.5:7b-instruct" list="gmOllamaModels" autocomplete="off">
+            <datalist id="gmOllamaModels"></datalist>
+          </label>
+          <button class="btn ghost block" id="gmOllamaTestBtn" style="margin-top:8px">🔌 Testar conexão</button>
+          <div class="note" id="gmOllamaNote" style="margin-top:6px"></div>
+        </div>
+      </div>
+
+      <div class="gm-sec" id="gmModelSec">
         <label class="field" style="margin-bottom:0"><span>Modelo da IA (Mestre)</span>
           <select id="gmModel">
             <option value="claude-haiku-4-5">Haiku 4.5 — rápido e barato</option>
@@ -1201,6 +1222,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="ai.js?v=20260627ay"></script>
 <script src="rules.js?v=20260627ay"></script>
 <script src="i18n.js?v=20260627ay"></script>
 <script src="campaign.js?v=20260627ay"></script>

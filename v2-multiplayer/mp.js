@@ -2140,6 +2140,11 @@ function enterGame(){
     $('#gmCloseBtn').onclick = closeGmModal;
     $('#gmModalBack').onclick = e => { if (e.target === $('#gmModalBack')) closeGmModal(); };
     $('#gmModel').onchange = () => updateRoom({ model: $('#gmModel').value });
+    // motor da IA: preferência DESTE dispositivo (só a engine do admin chama a IA)
+    $('#gmProvider').onchange = () => { AI.setProvider($('#gmProvider').value); renderGmModal(); };
+    $('#gmOllamaUrl').onchange   = () => { AI.setOllamaUrl($('#gmOllamaUrl').value); gmOllamaTest(); };
+    $('#gmOllamaModel').onchange = () => AI.setOllamaModel($('#gmOllamaModel').value);
+    $('#gmOllamaTestBtn').onclick = gmOllamaTest;
     { const ec=$('#gmEconomy'); if(ec) ec.onchange = () => mpSetEconomy(ec.checked); }
     $$('#gmLangOpts [data-lang]').forEach(b => b.onclick = () => gmSetLang(b.dataset.lang));
     $('#gmSkipBtn').onclick = gmSkipTurn;
@@ -2859,8 +2864,33 @@ function openGmModal(){
 }
 function closeGmModal(){ $('#gmModalBack').classList.remove('open'); }
 
+// Testa o Ollama e lista os modelos instalados no datalist.
+async function gmOllamaTest(){
+  const note = $('#gmOllamaNote');
+  note.textContent = 'Consultando ' + AI.ollamaUrl() + '…';
+  const h = await AI.ollamaHealth();
+  if (!h.ok){
+    note.innerHTML = `❌ Sem resposta — ${h.error}.<br>Confira se o Ollama está aberto e se ele aceita esta origem ` +
+                     `(<code>OLLAMA_ORIGINS=${location.origin}</code>).`;
+    return;
+  }
+  const dl = $('#gmOllamaModels');
+  dl.innerHTML = h.models.map(m => `<option value="${m}"></option>`).join('');
+  const atual = AI.ollamaModel();
+  const tem = h.models.includes(atual);
+  note.innerHTML = `✅ Conectado. ${h.models.length} modelo(s): ${h.models.join(', ')}.` +
+                   (tem ? '' : `<br>⚠ "${atual}" não está instalado — rode <code>ollama pull ${atual}</code>.`);
+}
+
 function renderGmModal(){
   const st = ROOM.state || {};
+  // motor da IA (preferência local, não vai pro estado da sala)
+  const prov = AI.provider();
+  $('#gmProvider').value = prov;
+  $('#gmOllamaBox').classList.toggle('hide', prov !== 'ollama');
+  $('#gmModelSec').classList.toggle('hide', prov === 'ollama');
+  $('#gmOllamaUrl').value = AI.ollamaUrl();
+  $('#gmOllamaModel').value = AI.ollamaModel();
   $('#gmModel').value = ROOM.model || 'claude-haiku-4-5';
   { const ec=$('#gmEconomy'); if(ec) ec.checked = mpEconomy(); }   // reflete o estado do modo econômico
   const curLang = st.gameLang || 'pt';

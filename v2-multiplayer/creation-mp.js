@@ -601,15 +601,8 @@ function buildFromSpec(s){
   return buildCharacter({ name, player: PLAYER_NAME, slot: 0, race, subrace, cls, scores: base, asiChoices,
     skills: allSkills, armor, shield, weapons: [weapon], fightingStyle, archetype, cantrips, spells, expertise, profile });
 }
+// Único ponto de saída para a IA no V2 (usado aqui e no mp.js).
+// Quem decide o motor é o ai.js: Anthropic (padrão) ou Ollama local.
 async function callClaudeMp(messages, system, maxTokens){
-  const { data: { session } } = await supa.auth.getSession();
-  if (!session) throw new Error('Sessão expirada. Entre novamente.');
-  const res = await fetch(`${SUPA_URL}/functions/v1/dm`, {
-    method:'POST',
-    headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${session.access_token}`, 'apikey':SUPA_KEY },
-    body: JSON.stringify({ model: (ROOM && ROOM.model) || 'claude-haiku-4-5', max_tokens: maxTokens, system, messages })
-  });
-  if (!res.ok) { const e = await res.json().catch(()=>({})); throw new Error(e.error?.message || `HTTP ${res.status}`); }
-  const data = await res.json();
-  return data.content.filter(b=>b.type==='text').map(b=>b.text).join('\n');
+  return AI.chat({ messages, system, maxTokens, model: (ROOM && ROOM.model) || 'claude-haiku-4-5' });
 }
