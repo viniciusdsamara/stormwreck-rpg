@@ -180,6 +180,33 @@ O **Private Network Access** do Chrome (página HTTPS pública chamando endereç
 
 > Se o ícone da bandeja não subir o servidor, rode `ollama serve` direto.
 
+### O combate não começava — e por que não era culpa do prompt
+Sintoma em jogo: o jogador "derrotava" inimigos só narrando, sem iniciativa e sem dados. Causa: o
+Mestre pedia `[ROLL:ataque]` em vez de `[COMBAT_START:id]`, e sem combate iniciado não há iniciativa
+nem HP de inimigo. Medido em `test-ollama-combate.js` (cena `praia`, encontro `praia_zumbis`):
+
+| | 3b | 7b |
+|---|---|---|
+| Prompt original | 0/9 | 0/9 |
+| Prompt reforçado | 0/9 | 0/9 |
+| **Com `mpFixCombatStart()`** | 5/9 (56%) | **6/6 (100%)** |
+
+Duas lições:
+- **Endurecer o prompt não resolveu**, nos dois modelos. Pior: escrever *"NÃO pode conter
+  [ROLL:ataque]"* fez o modelo obedecer ao pé da letra e trocar por `[ROLL:Atletismo]` — uma saída
+  lateral pior que o problema. A instrução voltou a ser **positiva** ("abra com [COMBAT_START:id]").
+- A garantia real é `mpFixCombatStart()`: pedir rolagem de **ataque** fora de combate, numa cena que
+  **tem** encontro, só pode significar que a luta começou. Aplica-se a qualquer motor — a nuvem
+  também escorrega nisso. Não toca em cena sem encontro, combate já ativo, nem rolagem de perícia.
+
+> Foi assim que se descobriu que o **3b não serve**: 56% de combate e prosa que vaza pedaços da
+> instrução ("Bastidores não permitidos aqui") dentro da narração. Voltou-se ao 7b.
+
+### Modo econômico: desligado por padrão no Ollama
+Ele encurta a narração para gastar menos token **pago**. No motor local o token é grátis, então
+economizar ali só entregava narrativa pobre à toa — era metade da queixa de "narrativa fraca".
+`mpEconomy()` agora decide pelo motor, e a escolha explícita do Mestre continua tendo prioridade.
+
 ### Velocidade do motor local (medido em 02/08/2026, RX 6600 XT 8 GB)
 O gargalo é a **geração**, não o carregamento (156 ms) nem o prompt (78 ms com modelo quente):
 

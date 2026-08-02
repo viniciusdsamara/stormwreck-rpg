@@ -3845,7 +3845,14 @@ const mpSleep = ms => new Promise(r => setTimeout(r, ms));
 // MODO ECONÔMICO (gasta o mínimo de IA): ligado por padrão. Guardado no state (sem migração).
 // 1) narração do turno dos inimigos usa o texto-modelo GRÁTIS (não chama a IA);
 // 2) manda menos histórico (8 msgs vs 12); 3) pede saída curta + max_tokens menor.
-function mpEconomy(){ return !ROOM || !ROOM.state || ROOM.state.economy !== false; }
+// O modo econômico encurta a narração para gastar menos token PAGO. Com o Ollama
+// o token é de graça, então economizar ali só entrega narrativa pobre de graça.
+// Escolha explícita do Mestre continua mandando; o padrão é que muda por motor.
+function mpEconomy(){
+  if (!ROOM || !ROOM.state) return true;
+  if (typeof ROOM.state.economy === 'boolean') return ROOM.state.economy;
+  try { return AI.provider() !== 'ollama'; } catch(e){ return true; }
+}
 async function mpSetEconomy(on){ const st=(ROOM&&ROOM.state)||{}; st.economy=!!on; if(typeof saveState==='function') await saveState(st); if(typeof renderGame==='function') renderGame(); }
 function buildMpHistory(st){
   const msgs = [];
@@ -3865,11 +3872,31 @@ async function callDm(st, extraUser){
   }
   // saída mais curta no modo econômico (output do Haiku custa 5× a entrada)
   try {
-    const reply = await callClaudeMp(msgs, buildMpSystemPrompt(st), mpEconomy()?256:512, 'play', dmStreamShow);
+    const bruta = await callClaudeMp(msgs, buildMpSystemPrompt(st), mpEconomy()?256:512, 'play', dmStreamShow);
+    const reply = mpFixCombatStart(bruta, st);
     STREAMED_DONE = (reply || '').replace(/\[[^\]]*\]/g, '').trim();   // já foi lida na tela; não re-digitar
     return reply;
   }
   catch (e){ dmStreamClear(); STREAMED_DONE = null; return `*(O Mestre tropeçou: ${e.message})*`; }
+}
+
+// Quando a cena vira luta, o Mestre deveria emitir [COMBAT_START:id]. Na prática
+// ele pede [ROLL:ataque] — medido em test-ollama-combate.js: 0/9 no 3b E no 7b,
+// mesmo com a regra explícita no prompt. É limite do modelo, não falta de
+// instrução. E a consequência é grave: sem combate iniciado não há iniciativa
+// nem HP de inimigo, e o jogador "derrota" tudo só narrando.
+//
+// A inferência aqui é inequívoca: pedir rolagem de ATAQUE fora de combate, numa
+// cena que TEM encontro, só pode significar que a luta começou. Vale para
+// qualquer motor — a nuvem também escorrega nisso.
+function mpFixCombatStart(reply, st){
+  if (!reply || mpCombatActive(st)) return reply;
+  if (/\[COMBAT_START:/i.test(reply)) return reply;              // já fez certo
+  const sc = CAMPAIGN.scenes[st.sceneId] || {};
+  if (!sc.combat || !CAMPAIGN.encounters[sc.combat]) return reply;   // cena sem encontro: não inventa luta
+  if (!/\[ROLL:\s*ataque\s*:[^\]]*\]/i.test(reply)) return reply;
+  return reply.replace(/\[ROLL:\s*ataque\s*:[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim()
+       + ` [COMBAT_START:${sc.combat}]`;
 }
 
 // --- narração em tempo real (só no cliente do Mestre) ---
@@ -3931,6 +3958,7 @@ REGRAS DE IMERSÃO (siga à risca):
 - COERÊNCIA: o personagem só pode usar o que está NA FICHA dele (inventário/magias) e o que a CENA oferece. Se descrever usar algo que NÃO possui, corrija DENTRO da ficção. Nunca dê itens que não existem.
 - PERSONALIDADE: cada personagem tem defeitos e motivações na ficha (no bloco GRUPO). Use-os para dar vida à cena e aos NPCs QUANDO fizer sentido na ficção — ex.: um medo ou defeito ganha peso quando o gatilho aparece; uma motivação puxa o personagem para a ação. Faça com naturalidade, sem listar nem forçar.
 - ★ REGRA MAIS IMPORTANTE: você NÃO rola dados nem inventa números. Sempre que a ação puder falhar (escalar, esgueirar-se, persuadir/intimidar/enganar, investigar, atacar, resistir, arrombar etc.), sua resposta DEVE conter [ROLL:tipo:ATRIBUTO:CD] e PARAR ali. O sistema rola o d20 justo e devolve o número; só ENTÃO você narra o desfecho. Narrar o resultado sem pedir o dado está ERRADO.
+- ★ Quando a cena tem um ENCONTRO e a situação vira luta, prefira abrir com [COMBAT_START:idDoEncontro]: o sistema rola a iniciativa e organiza os turnos. Nunca deixe o jogador derrotar inimigos só na narração.
   • tipo = perícia (Atletismo, Furtividade, Percepção, Persuasão, Intimidação, Enganação, Investigação...), 'save' ou 'ataque'. ATRIBUTO = FOR/DES/CON/INT/SAB/CAR. CD: 10 fácil, 13 médio, 15 difícil, 18+ muito difícil; 'ataque' usa CD 0.
   • Formato exato, sem espaços: [ROLL:Atletismo:FOR:12] · [ROLL:save:DES:14] · [ROLL:ataque:DES:0]. Uma rolagem por vez.
 
@@ -3972,7 +4000,7 @@ function mpDynamicPrompt(st){
     const cb = st.combat;
     combatBlock = `\n## COMBATE (rodada ${cb.round}) — o sistema controla a iniciativa\nOrdem: ${cb.order.map((o,k)=>`${k===cb.turn?'▶ ':''}${o.name}`).join(' > ')}\nInimigos: ${cb.enemies.map(e=>`${e.name}[id:${e.id}] HP ${e.curHp}/${e.hp}, CA ${e.ca}`).join('; ')}\nDano a inimigo: [HIT:id:n]. Dano a herói: [DANO:Nome:n].\n`;
   } else if (enc){
-    combatBlock = `\n## ENCONTRO DESTA CENA\nSe virar luta, inicie com [COMBAT_START:${sc.combat}]. Encontro: "${enc.name}".${enc.negotiable?' NEGOCIÁVEL (bons testes sociais podem evitá-lo).':''}\n`;
+    combatBlock = `\n## ENCONTRO DESTA CENA — "${enc.name}"\n★ Se a situação virar luta, abra com [COMBAT_START:${sc.combat}] — o sistema cuida da iniciativa e dos turnos.${enc.negotiable?' Este encontro é NEGOCIÁVEL: bons testes sociais podem evitá-lo — aí não inicie o combate.':''}\n`;
   }
   const mapList = Object.entries(MAP_LOCS).map(([id,m])=>`- ${id}: ${mpMapKnown(st,id)?m.label:'(desconhecido)'}`).join('\n');
   return `## CENA ATUAL: ${sc.chapter||''} — ${sc.location||''}
@@ -4177,7 +4205,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260802d';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260802e';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();

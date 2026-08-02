@@ -14,9 +14,11 @@ const AI = (() => {
   const LS_URL      = 'ollamaUrl';
   const LS_MODEL    = 'ollamaModel';
   const DEF_URL     = 'http://localhost:11434';
-  // 3b em vez de 7b: nesta classe de GPU o 7b roda a ~13 tok/s e o 3b a ~59.
-  // Custo medido: conformidade de marcadores cai de 100% para 94%.
-  const DEF_MODEL   = 'qwen2.5:3b-instruct';
+  // 7b, apesar de rodar a ~13 tok/s contra ~59 do 3b nesta GPU. O 3b foi testado
+  // e reprovado no que importa: inicia combate em 56% (o 7b, 100%) e vaza pedaços
+  // da instrução dentro da narração. O streaming é o que torna o 7b tolerável —
+  // o texto começa a aparecer em ~600 ms.
+  const DEF_MODEL   = 'qwen2.5:7b-instruct';
 
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch(e){ return d; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
