@@ -109,6 +109,9 @@ const AI = (() => {
           model: ollamaModel(),
           messages: msgs,
           stream: false,
+          // O Ollama descarrega o modelo após 5 min parado. Numa mesa com pausas
+          // entre turnos, isso faz CADA jogada pagar o recarregamento dos 4,7 GB.
+          keep_alive: '30m',
           // temperatura BAIXA de propósito: a 0.8 o modelo local erra o formato dos
           // marcadores com frequência; a 0.25 a conformidade vai a 100% no test-ollama.js.
           // Custo: prosa um pouco menos variada. Subir daqui só medindo de novo.
