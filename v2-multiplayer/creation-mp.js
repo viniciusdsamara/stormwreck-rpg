@@ -532,7 +532,7 @@ async function ccSend(){
     const visible = reply.replace(/\[CHARACTER\][\s\S]*?\[\/CHARACTER\]/, '').trim();
     if (visible) ccAddMsg('dm', visible);
     if (m) {
-      try { CC.spec = JSON.parse(m[1].trim()); $('#ccFinishBtn').classList.remove('hide'); ccAddMsg('dm', '✓ *Ficha montada!* Revise acima e clique em **Concluir personagem** — ou peça ajustes.'); }
+      try { CC.spec = normalizeSpec(JSON.parse(m[1].trim())); $('#ccFinishBtn').classList.remove('hide'); ccAddMsg('dm', '✓ *Ficha montada!* Revise acima e clique em **Concluir personagem** — ou peça ajustes.'); }
       catch (e) { ccAddMsg('dm', '(tive um problema ao montar a ficha — pode confirmar os detalhes de novo?)'); }
     }
   } catch (e) {
@@ -544,6 +544,41 @@ function ccFinish(){
   const char = buildFromSpec(CC.spec);
   if (ON_DONE) ON_DONE(char);
 }
+// Conserta o JSON da ficha antes de validar. Modelo local escorrega em duas
+// coisas: manda a raça com a sub-raça grudada ("Anão Conquistador") e devolve
+// perícias como objetos em vez de strings. O buildFromSpec abaixo é defensivo,
+// mas cai no PADRÃO SILENCIOSO — raça inválida vira "Humano" — e aí o jogador
+// pede um anão e recebe um humano sem nenhum aviso. Aqui a gente recupera.
+function normalizeSpec(s){
+  if (!s || typeof s !== 'object') return s;
+  const norm = x => String(x||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+
+  if (s.race && !RULES.races[s.race]){
+    const alvo = norm(s.race);
+    const hit = Object.keys(RULES.races).find(r => alvo === norm(r) || alvo.startsWith(norm(r) + ' '));
+    if (hit){
+      const resto = alvo.slice(norm(hit).length).trim();
+      s.race = hit;
+      const subs = Object.keys(RULES.races[hit].subraces || {});
+      if (resto && !RULES.races[hit].subraces[s.subrace]){
+        const sub = subs.find(x => norm(x) === resto || norm(x).includes(resto) || resto.includes(norm(x)));
+        if (sub) s.subrace = sub;
+      }
+    }
+  }
+  if (s.cls && !RULES.classes[s.cls]){
+    const alvo = norm(s.cls);
+    const hit = Object.keys(RULES.classes).find(c => alvo === norm(c) || alvo.startsWith(norm(c) + ' '));
+    if (hit) s.cls = hit;
+  }
+  // [{name:'Atletismo'}] → ['Atletismo']
+  const achata = arr => Array.isArray(arr)
+    ? arr.map(x => typeof x === 'string' ? x : ((x && (x.name || x.skill || x.nome)) || '')).filter(Boolean)
+    : arr;
+  ['skills','skillsExtra','cantrips','spells','expertise'].forEach(k => { s[k] = achata(s[k]); });
+  return s;
+}
+
 // monta o personagem a partir do JSON do Mestre, validando contra as regras
 function buildFromSpec(s){
   s = s || {};

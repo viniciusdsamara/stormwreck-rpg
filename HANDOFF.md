@@ -136,9 +136,24 @@ ações triviais e quase nunca emite `[SUGESTOES:...]`.
 
 > A temperatura do Ollama é **0.25 de propósito**. A 0.8 o formato desanda. Se subir, meça de novo.
 
-### Pendências deste motor
-- **Criação de personagem via Ollama NÃO foi medida.** Ela exige JSON válido dentro de
-  `[CHARACTER]…[/CHARACTER]`, formato mais duro que os marcadores. É o maior risco em aberto.
+### Criação de personagem: mais frágil que o jogo (medido)
+`test-ollama-criacao.js` roda a conversa de criação inteira e valida o JSON contra as regras
+(raça/classe canônicas, point-buy de 27, perícias existentes). Com `qwen2.5:7b-instruct`, em 13
+tentativas: **~77% de fichas válidas** — contra 100% dos marcadores em jogo. Os erros:
+
+- raça com sub-raça grudada (`"Anão Conquistador"`) e perícias como objetos em vez de strings →
+  resolvidos por `normalizeSpec()` (em `creation-mp.js`, aplicado logo após o `JSON.parse`);
+- às vezes **não emite o bloco** mesmo após a confirmação → o jogador precisa pedir de novo;
+- **emite o bloco cedo**, antes da confirmação (frequente). Não é grave: o botão "Concluir
+  personagem" só aparece, e a UI já pede que o jogador revise antes de clicar.
+
+> `normalizeSpec()` existe porque o `buildFromSpec` é defensivo **em silêncio**: raça inválida vira
+> "Humano" sem avisar. O jogador pedia um anão e recebia um humano.
+
+**Recomendação:** manter a **Anthropic na criação** (acontece uma vez por jogador, custa quase nada)
+e usar o **Ollama na partida**, que é onde os tokens se acumulam. Não implementado ainda.
+
+### Pendência deste motor
 - **CORS no GitHub Pages não foi testado.** Funciona de `localhost` (o Ollama libera origens locais
   por padrão), mas `https://viniciusdsamara.github.io` vai exigir `OLLAMA_ORIGINS` na máquina do admin.
 
