@@ -2278,18 +2278,24 @@ function renderNarrative(st){
   const hist = st.history || [];
   const lastIdx = hist.length - 1;
   const last = hist[lastIdx];
-  // anima a última fala do Mestre (mesmo durante "busy", para a narração ser digitada).
-  // Exceção: se este texto acabou de ser lido em tempo real pelo streaming, não
-  // re-digita — o Mestre já leu, seria o mesmo texto sumindo e voltando devagar.
-  const jaTransmitido = !!last && last.role==='dm' && STREAMED_DONE && last.text === STREAMED_DONE;
-  const animate = !!last && last.role==='dm' && revealedCount < hist.length && !jaTransmitido;
-  if (jaTransmitido) STREAMED_DONE = null;
+  // Esta fala acabou de ser lida em tempo real pelo streaming? Então ela JÁ foi
+  // revelada por completo — marca no revealedCount, que é a contabilidade que o
+  // startTyping faria ao terminar. Sem isso o render seguinte a considera nova,
+  // limpa o balão e digita tudo de novo (o texto "apagava e voltava").
+  if (last && last.role==='dm' && STREAMED_DONE && last.text === STREAMED_DONE){
+    revealedCount = hist.length;
+    STREAMED_DONE = null;
+    dmStreamClear();                 // o balão de transmissão dá lugar à fala real
+  }
+  // anima a última fala do Mestre (mesmo durante "busy", para a narração ser digitada)
+  const animate = !!last && last.role==='dm' && revealedCount < hist.length;
   // já estou digitando exatamente esta fala? não reconstruo (preservo o que apareceu)
   if (TYPING && animate && typingLen === hist.length) return;
   clearTyping();   // para qualquer timer órfão antes de reconstruir
   narr.innerHTML = hist.map((m,i)=> (animate && i===lastIdx) ? `<div class="msg dm"><div class="body"></div></div>` : msgHtml(m)).join('');
   narr.scrollTop = narr.scrollHeight;
   if (animate) startTyping(narr.lastElementChild.querySelector('.body'), last.text, hist.length);
+  dmStreamDraw();          // se ainda está transmitindo, recoloca o balão que o innerHTML apagou
 }
 function startTyping(bodyEl, full, count){
   clearTyping();
@@ -3872,23 +3878,31 @@ async function callDm(st, extraUser){
 // quando o texto é salvo em rooms.state — transmitir parcial pro banco seria
 // escrita demais.
 let STREAMED_DONE = null;
+let STREAM_TXT = null;        // narração em transmissão (já limpa); null = não está transmitindo
+
 function dmStreamShow(parcial){
+  STREAM_TXT = (parcial || '')
+    .replace(/\[[^\]]*\]/g, '')                // marcadores completos
+    .replace(/\[[^\]]*$/, '')                  // marcador ainda pela metade no fim
+    .trim();
+  dmStreamDraw();
+}
+// Desenha o balão. Separado do dmStreamShow porque o renderNarrative reconstrói
+// o HTML da narrativa inteiro — e chamaria isto no fim para recompor o balão.
+function dmStreamDraw(){
+  if (STREAM_TXT === null) return;
   const narr = $('#narrative'); if (!narr) return;
   let el = $('#dmStream');
-  if (!el){                                    // renderGame() reconstrói o HTML; recria quando sumir
+  if (!el){
     el = document.createElement('div');
     el.className = 'msg dm'; el.id = 'dmStream';
     el.innerHTML = '<div class="body"></div>';
     narr.appendChild(el);
   }
-  const txt = (parcial || '')
-    .replace(/\[[^\]]*\]/g, '')                // marcadores completos
-    .replace(/\[[^\]]*$/, '')                  // marcador ainda pela metade no fim
-    .trim();
-  el.querySelector('.body').textContent = txt;
+  el.querySelector('.body').textContent = STREAM_TXT;
   narr.scrollTop = narr.scrollHeight;
 }
-function dmStreamClear(){ const el = $('#dmStream'); if (el) el.remove(); }
+function dmStreamClear(){ STREAM_TXT = null; const el = $('#dmStream'); if (el) el.remove(); }
 // Bloco ESTÁTICO do system prompt (idêntico a sessão toda) → habilita prompt caching.
 // Cache do system prompt CHAVEADO POR IDIOMA (invalidado em gmSetLang).
 let MP_STATIC_CACHE = {};
@@ -4163,7 +4177,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260802c';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260802d';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();

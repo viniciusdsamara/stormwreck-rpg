@@ -205,6 +205,17 @@ Três medidas tomadas:
 > quando ele é salvo em `rooms.state` — transmitir parcial para o banco seria escrita demais.
 > A nuvem não transmite: `chatAnthropic` ignora `onToken`.
 
+#### Duas armadilhas do streaming (custaram um bug cada)
+1. **`revealedCount` é a contabilidade de "já mostrei esta fala"**, e quem a atualiza é o
+   `startTyping()` **ao terminar** a animação. Pular a animação sem atualizar o `revealedCount` faz o
+   render seguinte considerar a fala nova — ele limpa o balão e digita tudo de novo. Como há um ciclo
+   de atualização a cada poucos segundos, o texto ficava apagando e voltando. Por isso o
+   `renderNarrative` agora **marca `revealedCount = hist.length`** quando a fala é a que acabou de ser
+   transmitida, em vez de só desligar o `animate`.
+2. **`renderNarrative` reconstrói o `innerHTML` inteiro**, então apaga o balão de transmissão no meio
+   do caminho. Daí o par `dmStreamShow` (guarda em `STREAM_TXT`) / `dmStreamDraw` (desenha) — o render
+   chama o `dmStreamDraw` no fim para recompor o balão.
+
 ### Armadilha: o `model` que chega no adaptador é o da NUVEM
 `callClaudeMp` passa sempre `model: ROOM.model` (ex. `claude-haiku-4-5`) — quem chama não sabe qual
 motor está ativo. Se o caminho do Ollama usar esse valor, ele responde
