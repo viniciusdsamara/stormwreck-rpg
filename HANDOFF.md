@@ -150,8 +150,18 @@ tentativas: **~77% de fichas válidas** — contra 100% dos marcadores em jogo. 
 > `normalizeSpec()` existe porque o `buildFromSpec` é defensivo **em silêncio**: raça inválida vira
 > "Humano" sem avisar. O jogador pedia um anão e recebia um humano.
 
-**Recomendação:** manter a **Anthropic na criação** (acontece uma vez por jogador, custa quase nada)
-e usar o **Ollama na partida**, que é onde os tokens se acumulam. Não implementado ainda.
+**Resolvido com motor híbrido (padrão ligado).** `AI.chat()` recebe `task: 'creation' | 'play'` e
+`AI.providerFor(task)` decide:
+
+| motor escolhido | criação | partida |
+|---|---|---|
+| `anthropic` | Anthropic | Anthropic |
+| `ollama` + "criar na nuvem" ✅ (padrão) | **Anthropic** | Ollama |
+| `ollama` + "criar na nuvem" ❌ | Ollama | Ollama |
+
+O toggle fica no painel do Mestre, junto do seletor de motor. Lembre que a criação roda no cliente
+**de cada jogador**, não no do admin — como a preferência é por dispositivo, os outros jogadores já
+usam a nuvem de qualquer forma; o ajuste vale para a criação do próprio Mestre.
 
 ### Pendência deste motor
 - **CORS no GitHub Pages não foi testado.** Funciona de `localhost` (o Ollama libera origens locais

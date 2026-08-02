@@ -10,6 +10,7 @@
 // ====================================================================
 const AI = (() => {
   const LS_PROVIDER = 'aiProvider';
+  const LS_CRIACAO  = 'aiCreationCloud';
   const LS_URL      = 'ollamaUrl';
   const LS_MODEL    = 'ollamaModel';
   const DEF_URL     = 'http://localhost:11434';
@@ -20,6 +21,18 @@ const AI = (() => {
 
   function provider()      { return get(LS_PROVIDER, 'anthropic') === 'ollama' ? 'ollama' : 'anthropic'; }
   function setProvider(p)  { set(LS_PROVIDER, p === 'ollama' ? 'ollama' : 'anthropic'); }
+  // MOTOR HÍBRIDO: a criação de personagem exige JSON válido dentro de
+  // [CHARACTER] e o modelo local só acerta ~77% das vezes (medido em
+  // test-ollama-criacao.js), contra 100% dos marcadores em jogo. Como criar
+  // acontece UMA vez por jogador e custa centavos, o padrão é mandar a criação
+  // pra nuvem e deixar o Ollama com a partida, que é onde os tokens se acumulam.
+  function creationOnCloud()      { return get(LS_CRIACAO, '1') !== '0'; }
+  function setCreationOnCloud(v)  { set(LS_CRIACAO, v ? '1' : '0'); }
+  function providerFor(task){
+    const p = provider();
+    return (p === 'ollama' && task === 'creation' && creationOnCloud()) ? 'anthropic' : p;
+  }
+
   function ollamaUrl()     { return (get(LS_URL, DEF_URL) || DEF_URL).replace(/\/+$/, ''); }
   function setOllamaUrl(u) { set(LS_URL, (u || DEF_URL).trim()); }
   function ollamaModel()   { return get(LS_MODEL, DEF_MODEL); }
@@ -124,8 +137,10 @@ const AI = (() => {
   }
 
   return {
-    chat: opts => provider() === 'ollama' ? chatOllama(opts) : chatAnthropic(opts),
-    provider, setProvider, ollamaUrl, setOllamaUrl, ollamaModel, setOllamaModel,
+    // opts.task: 'creation' (criação de personagem) ou 'play' (partida)
+    chat: opts => providerFor(opts && opts.task) === 'ollama' ? chatOllama(opts) : chatAnthropic(opts),
+    provider, setProvider, providerFor, creationOnCloud, setCreationOnCloud,
+    ollamaUrl, setOllamaUrl, ollamaModel, setOllamaModel,
     ollamaHealth, flattenSystem, repairMarkers,
     DEF_URL, DEF_MODEL
   };

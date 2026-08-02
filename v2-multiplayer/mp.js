@@ -2145,6 +2145,7 @@ function enterGame(){
     $('#gmOllamaUrl').onchange   = () => { AI.setOllamaUrl($('#gmOllamaUrl').value); gmOllamaTest(); };
     $('#gmOllamaModel').onchange = () => AI.setOllamaModel($('#gmOllamaModel').value);
     $('#gmOllamaTestBtn').onclick = gmOllamaTest;
+    $('#gmCreationCloud').onchange = () => AI.setCreationOnCloud($('#gmCreationCloud').checked);
     { const ec=$('#gmEconomy'); if(ec) ec.onchange = () => mpSetEconomy(ec.checked); }
     $$('#gmLangOpts [data-lang]').forEach(b => b.onclick = () => gmSetLang(b.dataset.lang));
     $('#gmSkipBtn').onclick = gmSkipTurn;
@@ -2891,6 +2892,7 @@ function renderGmModal(){
   $('#gmModelSec').classList.toggle('hide', prov === 'ollama');
   $('#gmOllamaUrl').value = AI.ollamaUrl();
   $('#gmOllamaModel').value = AI.ollamaModel();
+  $('#gmCreationCloud').checked = AI.creationOnCloud();
   $('#gmModel').value = ROOM.model || 'claude-haiku-4-5';
   { const ec=$('#gmEconomy'); if(ec) ec.checked = mpEconomy(); }   // reflete o estado do modo econômico
   const curLang = st.gameLang || 'pt';

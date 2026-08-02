@@ -525,7 +525,7 @@ async function ccSend(){
   $('#ccChat').appendChild(thinking); $('#ccChat').scrollTop = $('#ccChat').scrollHeight;
   $('#ccSendBtn').disabled = true;
   try {
-    const reply = await callClaudeMp(CC.history.slice(-16), creationChatSystemPrompt(), 700);
+    const reply = await callClaudeMp(CC.history.slice(-16), creationChatSystemPrompt(), 700, 'creation');
     thinking.remove();
     CC.history.push({ role:'assistant', content: reply });
     const m = reply.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/);
@@ -638,6 +638,8 @@ function buildFromSpec(s){
 }
 // Único ponto de saída para a IA no V2 (usado aqui e no mp.js).
 // Quem decide o motor é o ai.js: Anthropic (padrão) ou Ollama local.
-async function callClaudeMp(messages, system, maxTokens){
-  return AI.chat({ messages, system, maxTokens, model: (ROOM && ROOM.model) || 'claude-haiku-4-5' });
+// task: 'creation' (criação de personagem) ou 'play' (partida) — o ai.js pode
+// mandar cada uma para um motor diferente.
+async function callClaudeMp(messages, system, maxTokens, task){
+  return AI.chat({ messages, system, maxTokens, task: task || 'play', model: (ROOM && ROOM.model) || 'claude-haiku-4-5' });
 }
