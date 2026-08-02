@@ -525,14 +525,14 @@ async function ccSend(){
   $('#ccChat').appendChild(thinking); $('#ccChat').scrollTop = $('#ccChat').scrollHeight;
   $('#ccSendBtn').disabled = true;
   try {
-    const reply = await callClaudeMp(CC.history.slice(-16), creationChatSystemPrompt(), 700);
+    const reply = await callClaudeMp(CC.history.slice(-16), creationChatSystemPrompt(), 700, 'creation');
     thinking.remove();
     CC.history.push({ role:'assistant', content: reply });
     const m = reply.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/);
     const visible = reply.replace(/\[CHARACTER\][\s\S]*?\[\/CHARACTER\]/, '').trim();
     if (visible) ccAddMsg('dm', visible);
     if (m) {
-      try { CC.spec = JSON.parse(m[1].trim()); $('#ccFinishBtn').classList.remove('hide'); ccAddMsg('dm', '✓ *Ficha montada!* Revise acima e clique em **Concluir personagem** — ou peça ajustes.'); }
+      try { CC.spec = normalizeSpec(JSON.parse(m[1].trim())); $('#ccFinishBtn').classList.remove('hide'); ccAddMsg('dm', '✓ *Ficha montada!* Revise acima e clique em **Concluir personagem** — ou peça ajustes.'); }
       catch (e) { ccAddMsg('dm', '(tive um problema ao montar a ficha — pode confirmar os detalhes de novo?)'); }
     }
   } catch (e) {
@@ -544,6 +544,41 @@ function ccFinish(){
   const char = buildFromSpec(CC.spec);
   if (ON_DONE) ON_DONE(char);
 }
+// Conserta o JSON da ficha antes de validar. Modelo local escorrega em duas
+// coisas: manda a raça com a sub-raça grudada ("Anão Conquistador") e devolve
+// perícias como objetos em vez de strings. O buildFromSpec abaixo é defensivo,
+// mas cai no PADRÃO SILENCIOSO — raça inválida vira "Humano" — e aí o jogador
+// pede um anão e recebe um humano sem nenhum aviso. Aqui a gente recupera.
+function normalizeSpec(s){
+  if (!s || typeof s !== 'object') return s;
+  const norm = x => String(x||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+
+  if (s.race && !RULES.races[s.race]){
+    const alvo = norm(s.race);
+    const hit = Object.keys(RULES.races).find(r => alvo === norm(r) || alvo.startsWith(norm(r) + ' '));
+    if (hit){
+      const resto = alvo.slice(norm(hit).length).trim();
+      s.race = hit;
+      const subs = Object.keys(RULES.races[hit].subraces || {});
+      if (resto && !RULES.races[hit].subraces[s.subrace]){
+        const sub = subs.find(x => norm(x) === resto || norm(x).includes(resto) || resto.includes(norm(x)));
+        if (sub) s.subrace = sub;
+      }
+    }
+  }
+  if (s.cls && !RULES.classes[s.cls]){
+    const alvo = norm(s.cls);
+    const hit = Object.keys(RULES.classes).find(c => alvo === norm(c) || alvo.startsWith(norm(c) + ' '));
+    if (hit) s.cls = hit;
+  }
+  // [{name:'Atletismo'}] → ['Atletismo']
+  const achata = arr => Array.isArray(arr)
+    ? arr.map(x => typeof x === 'string' ? x : ((x && (x.name || x.skill || x.nome)) || '')).filter(Boolean)
+    : arr;
+  ['skills','skillsExtra','cantrips','spells','expertise'].forEach(k => { s[k] = achata(s[k]); });
+  return s;
+}
+
 // monta o personagem a partir do JSON do Mestre, validando contra as regras
 function buildFromSpec(s){
   s = s || {};
@@ -601,15 +636,10 @@ function buildFromSpec(s){
   return buildCharacter({ name, player: PLAYER_NAME, slot: 0, race, subrace, cls, scores: base, asiChoices,
     skills: allSkills, armor, shield, weapons: [weapon], fightingStyle, archetype, cantrips, spells, expertise, profile });
 }
-async function callClaudeMp(messages, system, maxTokens){
-  const { data: { session } } = await supa.auth.getSession();
-  if (!session) throw new Error('Sessão expirada. Entre novamente.');
-  const res = await fetch(`${SUPA_URL}/functions/v1/dm`, {
-    method:'POST',
-    headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${session.access_token}`, 'apikey':SUPA_KEY },
-    body: JSON.stringify({ model: (ROOM && ROOM.model) || 'claude-haiku-4-5', max_tokens: maxTokens, system, messages })
-  });
-  if (!res.ok) { const e = await res.json().catch(()=>({})); throw new Error(e.error?.message || `HTTP ${res.status}`); }
-  const data = await res.json();
-  return data.content.filter(b=>b.type==='text').map(b=>b.text).join('\n');
+// Único ponto de saída para a IA no V2 (usado aqui e no mp.js).
+// Quem decide o motor é o ai.js: Anthropic (padrão) ou Ollama local.
+// task: 'creation' (criação de personagem) ou 'play' (partida) — o ai.js pode
+// mandar cada uma para um motor diferente.
+async function callClaudeMp(messages, system, maxTokens, task){
+  return AI.chat({ messages, system, maxTokens, task: task || 'play', model: (ROOM && ROOM.model) || 'claude-haiku-4-5' });
 }
