@@ -640,6 +640,8 @@ function buildFromSpec(s){
 // Quem decide o motor é o ai.js: Anthropic (padrão) ou Ollama local.
 // task: 'creation' (criação de personagem) ou 'play' (partida) — o ai.js pode
 // mandar cada uma para um motor diferente.
-async function callClaudeMp(messages, system, maxTokens, task){
-  return AI.chat({ messages, system, maxTokens, task: task || 'play', model: (ROOM && ROOM.model) || 'claude-haiku-4-5' });
+// onToken: só o motor local transmite em pedaços; a nuvem ignora e devolve
+// tudo de uma vez.
+async function callClaudeMp(messages, system, maxTokens, task, onToken){
+  return AI.chat({ messages, system, maxTokens, onToken, task: task || 'play', model: (ROOM && ROOM.model) || 'claude-haiku-4-5' });
 }

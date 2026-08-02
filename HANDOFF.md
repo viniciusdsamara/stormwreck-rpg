@@ -180,6 +180,31 @@ O **Private Network Access** do Chrome (página HTTPS pública chamando endereç
 
 > Se o ícone da bandeja não subir o servidor, rode `ollama serve` direto.
 
+### Velocidade do motor local (medido em 02/08/2026, RX 6600 XT 8 GB)
+O gargalo é a **geração**, não o carregamento (156 ms) nem o prompt (78 ms com modelo quente):
+
+| Modelo | Velocidade | Conformidade de marcadores |
+|---|---|---|
+| `qwen2.5:7b-instruct` | 13 tok/s | 100% sem falha grave |
+| `qwen2.5:3b-instruct` (padrão) | **59 tok/s** | 94% sem falha grave |
+
+O 7b é 4,5× mais lento que o 3b — muito além dos 2,5× de diferença de tamanho. O `ollama ps` diz
+"100% GPU", mas o suporte AMD para gfx1032 não é oficial e claramente não rende. Uma resposta de
+250 tokens levava ~20 s.
+
+Três medidas tomadas:
+1. **Padrão passou para o 3b.** Troca-se no campo "Modelo local" do painel, sem deploy.
+2. **`keep_alive: '30m'`** — o Ollama descarregava o modelo após 5 min parado, e cada jogada depois
+   de uma pausa pagava o recarregamento dos 4,7 GB.
+3. **Streaming** — `AI.chat({onToken})` usa NDJSON do Ollama; o texto aparece em ~600 ms em vez de
+   esperar a geração inteira. `dmStreamShow()` desenha o parcial escondendo marcadores, inclusive os
+   ainda pela metade (`[ROLL:Percep`). Quando o texto final chega, `STREAMED_DONE` impede que ele
+   seja re-digitado — senão sumiria e voltaria devagar.
+
+> O streaming vale só para o cliente do **Mestre**. Os outros jogadores continuam recebendo o texto
+> quando ele é salvo em `rooms.state` — transmitir parcial para o banco seria escrita demais.
+> A nuvem não transmite: `chatAnthropic` ignora `onToken`.
+
 ### Armadilha: o `model` que chega no adaptador é o da NUVEM
 `callClaudeMp` passa sempre `model: ROOM.model` (ex. `claude-haiku-4-5`) — quem chama não sabe qual
 motor está ativo. Se o caminho do Ollama usar esse valor, ele responde

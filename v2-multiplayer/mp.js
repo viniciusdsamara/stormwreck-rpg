@@ -2278,8 +2278,12 @@ function renderNarrative(st){
   const hist = st.history || [];
   const lastIdx = hist.length - 1;
   const last = hist[lastIdx];
-  // anima a última fala do Mestre (mesmo durante "busy", para a narração ser digitada)
-  const animate = !!last && last.role==='dm' && revealedCount < hist.length;
+  // anima a última fala do Mestre (mesmo durante "busy", para a narração ser digitada).
+  // Exceção: se este texto acabou de ser lido em tempo real pelo streaming, não
+  // re-digita — o Mestre já leu, seria o mesmo texto sumindo e voltando devagar.
+  const jaTransmitido = !!last && last.role==='dm' && STREAMED_DONE && last.text === STREAMED_DONE;
+  const animate = !!last && last.role==='dm' && revealedCount < hist.length && !jaTransmitido;
+  if (jaTransmitido) STREAMED_DONE = null;
   // já estou digitando exatamente esta fala? não reconstruo (preservo o que apareceu)
   if (TYPING && animate && typingLen === hist.length) return;
   clearTyping();   // para qualquer timer órfão antes de reconstruir
@@ -3853,9 +3857,38 @@ async function callDm(st, extraUser){
     if (msgs.length && msgs[msgs.length-1].role === 'user') msgs[msgs.length-1].content += '\n\n' + extraUser;
     else msgs.push({ role:'user', content: extraUser });
   }
-  try { return await callClaudeMp(msgs, buildMpSystemPrompt(st), mpEconomy()?256:512); }   // saída mais curta no modo econômico (output do Haiku custa 5× a entrada)
-  catch (e){ return `*(O Mestre tropeçou: ${e.message})*`; }
+  // saída mais curta no modo econômico (output do Haiku custa 5× a entrada)
+  try {
+    const reply = await callClaudeMp(msgs, buildMpSystemPrompt(st), mpEconomy()?256:512, 'play', dmStreamShow);
+    STREAMED_DONE = (reply || '').replace(/\[[^\]]*\]/g, '').trim();   // já foi lida na tela; não re-digitar
+    return reply;
+  }
+  catch (e){ dmStreamClear(); STREAMED_DONE = null; return `*(O Mestre tropeçou: ${e.message})*`; }
 }
+
+// --- narração em tempo real (só no cliente do Mestre) ---
+// O modelo local leva segundos gerando. Em vez de deixar a tela travada até o
+// fim, o texto aparece conforme sai. Os OUTROS jogadores continuam recebendo só
+// quando o texto é salvo em rooms.state — transmitir parcial pro banco seria
+// escrita demais.
+let STREAMED_DONE = null;
+function dmStreamShow(parcial){
+  const narr = $('#narrative'); if (!narr) return;
+  let el = $('#dmStream');
+  if (!el){                                    // renderGame() reconstrói o HTML; recria quando sumir
+    el = document.createElement('div');
+    el.className = 'msg dm'; el.id = 'dmStream';
+    el.innerHTML = '<div class="body"></div>';
+    narr.appendChild(el);
+  }
+  const txt = (parcial || '')
+    .replace(/\[[^\]]*\]/g, '')                // marcadores completos
+    .replace(/\[[^\]]*$/, '')                  // marcador ainda pela metade no fim
+    .trim();
+  el.querySelector('.body').textContent = txt;
+  narr.scrollTop = narr.scrollHeight;
+}
+function dmStreamClear(){ const el = $('#dmStream'); if (el) el.remove(); }
 // Bloco ESTÁTICO do system prompt (idêntico a sessão toda) → habilita prompt caching.
 // Cache do system prompt CHAVEADO POR IDIOMA (invalidado em gmSetLang).
 let MP_STATIC_CACHE = {};
@@ -4130,7 +4163,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260802b';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260802c';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();

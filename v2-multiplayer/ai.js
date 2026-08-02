@@ -14,7 +14,9 @@ const AI = (() => {
   const LS_URL      = 'ollamaUrl';
   const LS_MODEL    = 'ollamaModel';
   const DEF_URL     = 'http://localhost:11434';
-  const DEF_MODEL   = 'qwen2.5:7b-instruct';
+  // 3b em vez de 7b: nesta classe de GPU o 7b roda a ~13 tok/s e o 3b a ~59.
+  // Custo medido: conformidade de marcadores cai de 100% para 94%.
+  const DEF_MODEL   = 'qwen2.5:3b-instruct';
 
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch(e){ return d; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
@@ -90,7 +92,7 @@ const AI = (() => {
   // Atenção: o `model` que chega aqui é o da NUVEM (ROOM.model, ex.
   // 'claude-haiku-4-5') — quem chama não sabe qual motor está ativo. Mandar
   // esse nome pro Ollama dá 404. O modelo local vem SEMPRE de ollamaModel().
-  async function chatOllama({ messages, system, maxTokens }){
+  async function chatOllama({ messages, system, maxTokens, onToken }){
     const sys = flattenSystem(system);
     const msgs = (messages || []).map(m => ({
       role: m.role,
@@ -108,7 +110,7 @@ const AI = (() => {
         body: JSON.stringify({
           model: ollamaModel(),
           messages: msgs,
-          stream: false,
+          stream: typeof onToken === 'function',
           // O Ollama descarrega o modelo após 5 min parado. Numa mesa com pausas
           // entre turnos, isso faz CADA jogada pagar o recarregamento dos 4,7 GB.
           keep_alive: '30m',
@@ -126,8 +128,33 @@ const AI = (() => {
       const t = await res.text().catch(()=> '');
       throw new Error(`Ollama HTTP ${res.status}${t ? ' — ' + t.slice(0,200) : ''}`);
     }
-    const data = await res.json();
-    return repairMarkers((data.message && data.message.content) || '');
+    // Sem streaming: uma resposta JSON só.
+    if (typeof onToken !== 'function'){
+      const data = await res.json();
+      return repairMarkers((data.message && data.message.content) || '');
+    }
+
+    // Com streaming: NDJSON, uma linha por pedaço. O reparo de marcadores só
+    // faz sentido no texto COMPLETO, então durante o caminho a gente só
+    // acumula e avisa quem está desenhando na tela.
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', acc = '';
+    for (;;){
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const linhas = buf.split('\n');
+      buf = linhas.pop();                       // a última pode estar pela metade
+      for (const l of linhas){
+        const linha = l.trim();
+        if (!linha) continue;
+        let o; try { o = JSON.parse(linha); } catch(e){ continue; }
+        const pedaco = (o.message && o.message.content) || '';
+        if (pedaco){ acc += pedaco; try { onToken(acc); } catch(e){} }
+      }
+    }
+    return repairMarkers(acc);
   }
 
   // ---------- diagnóstico (usado pelo painel do Mestre) ----------
