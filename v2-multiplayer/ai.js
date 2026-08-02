@@ -87,7 +87,10 @@ const AI = (() => {
   }
 
   // ---------- Ollama (local) ----------
-  async function chatOllama({ messages, system, maxTokens, model }){
+  // Atenção: o `model` que chega aqui é o da NUVEM (ROOM.model, ex.
+  // 'claude-haiku-4-5') — quem chama não sabe qual motor está ativo. Mandar
+  // esse nome pro Ollama dá 404. O modelo local vem SEMPRE de ollamaModel().
+  async function chatOllama({ messages, system, maxTokens }){
     const sys = flattenSystem(system);
     const msgs = (messages || []).map(m => ({
       role: m.role,
@@ -103,7 +106,7 @@ const AI = (() => {
         method: 'POST',
         headers: { 'Content-Type':'application/json' },
         body: JSON.stringify({
-          model: model || ollamaModel(),
+          model: ollamaModel(),
           messages: msgs,
           stream: false,
           // temperatura BAIXA de propósito: a 0.8 o modelo local erra o formato dos

@@ -1635,6 +1635,8 @@ async function enterHub(){
   $('#hubEmail').textContent = ME.email;
   supa.rpc('is_app_admin').then(({data})=>{ if (data){ $('#hubAdmin').style.display='inline'; const tb = $('#hubTest'); if (tb){ tb.style.display='inline-block'; tb.onclick = () => { location.href = location.pathname + '?teste=1'; }; } } });
   $('#roomName').value = `Mesa de ${nameFromEmail(ME.email)}`;
+  // motor da IA já na criação da sala — é a primeira tela onde se fala de IA
+  if (!$('#roomProvider')) mountEngineSelector('room', '#roomEngineBox'); else renderEngineSelector('room');
   $('#createBtn').onclick = createRoom;
   $('#joinBtn').onclick = joinRoom;
   $('#hubLogout').onclick = doLogout;
@@ -2868,7 +2870,7 @@ function closeGmModal(){ $('#gmModalBack').classList.remove('open'); }
 // Mesmo componente montado em dois lugares, com ids prefixados: 'adm' no lobby
 // (antes de iniciar) e 'gm' no painel do Mestre (durante a partida).
 // A seção do modelo da nuvem some quando o motor é o Ollama — ela não se aplica.
-const ENGINE_MOUNTS = { gm: '#gmModelSec', adm: '#admModelRow' };
+const ENGINE_MOUNTS = { gm: '#gmModelSec', adm: '#admModelRow', room: '#roomModelCol' };
 
 function engineSelectorHTML(p){
   return `
@@ -4128,7 +4130,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260802a';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260802b';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();

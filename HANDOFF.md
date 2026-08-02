@@ -163,9 +163,29 @@ O toggle fica no painel do Mestre, junto do seletor de motor. Lembre que a cria�
 **de cada jogador**, não no do admin — como a preferência é por dispositivo, os outros jogadores já
 usam a nuvem de qualquer forma; o ajuste vale para a criação do próprio Mestre.
 
-### Pendência deste motor
-- **CORS no GitHub Pages não foi testado.** Funciona de `localhost` (o Ollama libera origens locais
-  por padrão), mas `https://viniciusdsamara.github.io` vai exigir `OLLAMA_ORIGINS` na máquina do admin.
+### Rodar do GitHub Pages: funciona (confirmado ao vivo em 02/08/2026)
+Por padrão o Ollama só aceita origens `localhost`, então a página publicada leva **403**. Na máquina
+do admin, defina a variável de usuário e reinicie o Ollama:
+
+```
+OLLAMA_ORIGINS=https://viniciusdsamara.github.io,http://localhost:5180,http://localhost:5179
+```
+
+Confirmado com preflight: a origem do Pages passa a responder 204 com `Access-Control-Allow-Origin`,
+e uma origem qualquer continua levando 403 (não vira liberação geral).
+
+O **Private Network Access** do Chrome (página HTTPS pública chamando endereço local) **não bloqueou**
+— a chamada chegou ao Ollama a partir do site publicado. O Ollama não envia
+`Access-Control-Allow-Private-Network`, mas na prática o Chrome deixou passar.
+
+> Se o ícone da bandeja não subir o servidor, rode `ollama serve` direto.
+
+### Armadilha: o `model` que chega no adaptador é o da NUVEM
+`callClaudeMp` passa sempre `model: ROOM.model` (ex. `claude-haiku-4-5`) — quem chama não sabe qual
+motor está ativo. Se o caminho do Ollama usar esse valor, ele responde
+`404 model 'claude-haiku-4-5' not found`. O modelo local vem **sempre** de `AI.ollamaModel()`.
+Ao testar o adaptador, chame por `callClaudeMp` e não por `AI.chat()` direto — chamando direto sem
+`model` o bug não aparece.
 
 ---
 
