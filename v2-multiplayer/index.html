@@ -1060,6 +1060,7 @@
         <div class="row">
           <span class="conn live" id="connDot" style="display:none">● ao vivo</span>
           <button class="btn ghost" id="sfxBtn" style="padding:8px 12px;font-size:0.82rem" title="Efeitos sonoros (teste)">🔇</button>
+          <button class="btn ghost" id="ttsBtn" style="padding:8px 12px;font-size:0.82rem" title="Narração falada">🗣️</button>
           <button class="btn ghost chars-btn" id="charsBtn" style="padding:8px 12px;font-size:0.82rem" title="Ver fichas do grupo">👥</button>
           <button class="btn ghost" id="gmCtrlBtn" style="padding:8px 12px;font-size:0.82rem;display:none" title="Controles do Mestre">⚙ Mestre</button>
           <button class="btn ghost" id="guideBtn" style="padding:8px 12px;font-size:0.82rem;display:none" title="Roteiro da campanha (só Mestre)">📖 Roteiro</button>
@@ -1181,6 +1182,58 @@
   <div class="sheet-modal hide" id="levelupModal"><div class="sheet-card lu-card" id="levelupCard"></div></div>
 
   <!-- ===== escolher personagem para a campanha ===== -->
+  <!-- VOZ DO MESTRE — aberto pelo 🗣️ da topbar. Visível a TODOS: cada aparelho
+       liga a sua narração. O bloco do servidor só aparece para o admin, porque
+       o endereço vale para a mesa inteira. -->
+  <div class="gm-modal-back" id="voiceModalBack">
+    <div class="gm-modal" style="max-width:420px">
+      <div class="row between" style="align-items:flex-start">
+        <div><h3>Narração falada</h3><div class="note" style="margin-top:0">Vale só neste aparelho.</div></div>
+        <button class="btn ghost" id="voiceCloseBtn" style="padding:6px 12px">✕</button>
+      </div>
+
+      <div class="gm-sec">
+        <label class="field" style="margin-bottom:0;flex-direction:row;align-items:center;gap:10px;cursor:pointer">
+          <input type="checkbox" id="ttsOn" style="width:18px;height:18px;flex:0 0 auto;cursor:pointer">
+          <span style="cursor:pointer">🗣️ Ouvir a narração do Mestre</span>
+        </label>
+        <div class="note" id="ttsEngineNote"></div>
+      </div>
+
+      <div class="gm-sec">
+        <label class="field" style="margin-bottom:8px"><span>Motor da voz</span>
+          <select id="ttsEngine">
+            <option value="auto">Automático — usa o servidor da mesa se houver</option>
+            <option value="piper">Só o servidor da mesa (voz boa)</option>
+            <option value="navegador">Só a voz do navegador (sem servidor)</option>
+          </select>
+        </label>
+        <label class="field" id="ttsVoiceField" style="margin-bottom:8px"><span>Voz do navegador</span>
+          <select id="ttsVoice"></select>
+        </label>
+        <label class="field" style="margin-bottom:0"><span>Velocidade — <span id="ttsRateVal">1.00</span></span>
+          <input type="range" id="ttsRate" min="0.6" max="1.5" step="0.05" value="1" style="padding:0">
+        </label>
+      </div>
+
+      <div class="gm-sec" id="ttsServerSec" style="display:none">
+        <h4 style="margin:0 0 8px">Servidor de voz (só o Mestre configura)</h4>
+        <label class="field" style="margin-bottom:8px"><span>Endereço + token</span>
+          <input type="text" id="ttsUrl" placeholder="https://algo.trycloudflare.com?k=token" autocomplete="off">
+        </label>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn ghost" id="ttsTestBtn" type="button">Testar conexão</button>
+          <button class="btn ghost" id="ttsShareBtn" type="button">Usar na mesa toda</button>
+        </div>
+        <div class="note" id="ttsServerNote">Rode <code>iniciar-mesa.bat</code> na sua máquina — ele copia esta URL pronta.</div>
+      </div>
+
+      <div class="gm-sec">
+        <button class="btn block" id="ttsSampleBtn" type="button">▶ Ouvir um teste</button>
+      </div>
+    </div>
+  </div>
+
   <div class="gm-modal-back" id="pickModalBack">
     <div class="gm-modal" style="max-width:440px">
       <h3>Escolher personagem</h3>
@@ -1208,13 +1261,16 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
-<script src="ai.js?v=20260802g"></script>
-<script src="rules.js?v=20260802g"></script>
-<script src="i18n.js?v=20260802g"></script>
-<script src="campaign.js?v=20260802g"></script>
-<script src="tactical-maps.js?v=20260802g"></script>
-<script src="creation-mp.js?v=20260802g"></script>
-<script src="sfx.js?v=20260802g"></script>
-<script src="mp.js?v=20260802g"></script>
+<!-- TODOS no mesmo carimbo: versões diferentes entre arquivos fazem o navegador
+     servir um misto de cache novo e velho — já causou "a mudança não apareceu". -->
+<script src="ai.js?v=20260803b"></script>
+<script src="rules.js?v=20260803b"></script>
+<script src="i18n.js?v=20260803b"></script>
+<script src="campaign.js?v=20260803b"></script>
+<script src="tactical-maps.js?v=20260803b"></script>
+<script src="creation-mp.js?v=20260803b"></script>
+<script src="sfx.js?v=20260803b"></script>
+<script src="tts.js?v=20260803b"></script>
+<script src="mp.js?v=20260803b"></script>
 </body>
 </html>
