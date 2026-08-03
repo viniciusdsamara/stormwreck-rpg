@@ -221,21 +221,27 @@ function renderTacticalMap(st,m){
   let defs='';
   for (const id in pos){ const ref=tacTokenRef(st,id); if (ref&&ref.img) defs+=`<pattern id="tok-${tacCssId(id)}" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="${ref.img}" x="0" y="0" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern>`; }
   let tokens='';
+  const actId=fx2ActorId(st);   // ator da vez (PC OU inimigo) — anel pulsante + foco (fx2-dim nos demais)
   for (const id in pos){ const [x,y]=pos[id],ref=tacTokenRef(st,id); if (!ref) continue; const k=tacKey(x,y);
     if (ref.kind==='enemy' && !visible.has(k)) continue;
     if (ref.kind==='pc' && !visible.has(k) && !seen.has(k)) continue;
     const cx=x*TAC_CELL+TAC_CELL/2, cy=y*TAC_CELL+TAC_CELL/2, r=TAC_CELL*0.40;
     const fill=ref.img?`url(#tok-${tacCssId(id)})`:(ref.kind==='enemy'?'#3a1820':'#1e2a33'); const dead=ref.hp<=0;
-    const pulse=(id===activeId)?`<circle cx="${cx}" cy="${cy}" r="${r}" class="tac-pulse ${ref.kind}"/>`:'';
+    const pulse=(id===actId)?`<circle cx="${cx}" cy="${cy}" r="${r}" class="tac-pulse ${ref.kind}"/>`:'';
     const label=ref.img?'':`<text x="${cx}" y="${cy}" class="tac-init" text-anchor="middle" dominant-baseline="central">${escapeHtml(tacInitials(ref.name))}</text>`;
     const pct=Math.max(0,Math.min(1,ref.hp/(ref.maxHp||1))), bw=r*1.8, bx=cx-bw/2, by=cy+r+3, hpc=pct>0.5?'#5a8f6b':pct>0.25?'#d9c48a':'#c4485a';
-    const hpbar=dead?'':`<rect x="${bx}" y="${by}" width="${bw}" height="3" rx="1.5" fill="#0c0a10"/><rect x="${bx}" y="${by}" width="${(bw*pct).toFixed(1)}" height="3" rx="1.5" fill="${hpc}"/>`;
+    // barra fantasma (clara) nasce no pct do render ANTERIOR (FX2_HP); fx2SyncHpBars a encolhe depois → rastro do dano
+    const gpct=(FX2_HP[id]!=null?FX2_HP[id]:pct);
+    const hpbar=dead?'':`<rect x="${bx}" y="${by}" width="${bw}" height="3" rx="1.5" fill="#0c0a10"/>`+
+      `<rect x="${bx}" y="${by}" width="${bw}" height="3" rx="1.5" fill="#f0e2b8" class="fx2-hpghost" data-hpid="${escapeHtml(id)}" style="transform:scaleX(${gpct.toFixed(3)})"/>`+
+      `<rect x="${bx}" y="${by}" width="${bw}" height="3" rx="1.5" fill="${hpc}" class="fx2-hpfill" style="transform:scaleX(${pct.toFixed(3)})"/>`;
     const isFoe = ref.kind==='enemy' && foeTargets.has(id);
     const isCast = (ref.kind==='enemy' && castEnemy.has(id)) || (ref.kind==='pc' && castAlly.has(id));
     let cls='', tAttr='', ring='';
     if (isCast){ cls='tac-cast-target'; tAttr=` data-cast="${escapeHtml(id)}" tabindex="0" role="button" aria-label="Alvo ${escapeHtml(ref.name)}"`; ring=`<circle cx="${cx}" cy="${cy}" r="${r+3}" class="tac-cast-ring ${castAlly.has(id)?'ally':'foe'}"/>`; }
     else if (isFoe){ cls='tac-foe-target'; tAttr=` data-enemy="${escapeHtml(id)}" tabindex="0" role="button" aria-label="Atacar ${escapeHtml(ref.name)}"`; ring=`<circle cx="${cx}" cy="${cy}" r="${r+3}" class="tac-foe-ring"/>`; }
-    tokens+=`<g class="tac-tok ${ref.kind} ${dead?'dead':''} ${cls}"${tAttr} data-id="${escapeHtml(id)}" data-cx="${cx}" data-cy="${cy}">${pulse}${ring}<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" class="tac-disc"/>${label}${hpbar}${dead?`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" class="tac-x">✕</text>`:''}</g>`;
+    const dim = actId && id!==actId && !dead && !isFoe && !isCast;   // foco no ator ativo — alvo clicável NUNCA escurece
+    tokens+=`<g class="tac-tok ${ref.kind} ${dead?'dead':''} ${cls}${dim?' fx2-dim':''}"${tAttr} data-id="${escapeHtml(id)}" data-cx="${cx}" data-cy="${cy}">${pulse}${ring}<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" class="tac-disc"/>${label}${hpbar}${dead?`<text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" class="tac-x">✕</text>`:''}</g>`;
   }
   // camadas: terreno (base/fallback) → textura IA → marcações de bloqueio → grade → névoa → movimento → tokens
   const bgImg = bg ? `<image href="${bg}" x="0" y="0" width="${vw}" height="${vh}" preserveAspectRatio="xMidYMid slice"/>` : '';
@@ -248,7 +254,7 @@ function renderTacticalMap(st,m){
 function renderTactical(st){
   const card=$('#tacticalCard'); if (!card) return;
   const m = mpCombatActive(st) ? tacMap(st) : null;
-  if (!m || !st.tactical){ card.classList.add('hide'); card.innerHTML=''; TAC_PREV_POS={}; PENDING_ABILITY=null; ABILITY_MENU_OPEN=false; return; }
+  if (!m || !st.tactical){ card.classList.add('hide'); card.innerHTML=''; TAC_PREV_POS={}; FX2_LAST_ROUND=null; PENDING_ABILITY=null; ABILITY_MENU_OPEN=false; return; }   // FX2_LAST_ROUND=null: próximo combate reapresenta a faixa "Rodada 1"
   const myTurn = mpCombatActive(st) && tacMyTurn(st);
   const owner = tacActiveOwner(st);
   const meC = owner ? (st.characters||[]).find(c=>c.owner===owner) : null;
@@ -270,8 +276,12 @@ function renderTactical(st){
   if (TEST_MODE && mpCombatActive(st)) bar += `<div class="tac-unlock-row"><button class="tac-unlock" id="tacUnlockBtn" title="Destravar / diagnóstico">🔓 Destravar</button></div>`;
   // mapa num wrapper que ROLA (auto-centraliza em quem joga); a barra de ações fica FORA, sempre embaixo
   card.classList.remove('hide'); card.innerHTML = `<div class="tac-mapwrap">${renderTacticalMap(st,m)}</div>` + bar;
+  fx2RoundBanner(st, card);   // faixa "⚔ Rodada N" — re-anexada com delay negativo (sobrevive ao rebuild)
   tacAnimateMoves(st);   // anima o deslocamento (passo a passo pela grade quando há caminho)
   fxPlay(st);          // toca as animações de combate novas (deduplicadas por id)
+  // arena viva (arena-fx.js, opcional): decoração ambiental da cena — nunca pode derrubar o render
+  if(typeof ARENA!=='undefined'){ try{ ARENA.decorar(card.querySelector('svg.tac-svg'), st.sceneId, st); }catch(e){} }
+  fx2SyncHpBars(st);   // dreno fantasma das barras de HP (tokens + sidebar) — depois do rebuild e do fxPlay
   $$('#tacticalCard .tac-move').forEach(el=>{ const [x,y]=el.dataset.xy.split(',').map(Number);
     el.onclick=()=>tacRequestMove(x,y); el.onkeydown=e=>{ if (e.key==='Enter'||e.key===' '){ e.preventDefault(); tacRequestMove(x,y); } }; });
   $$('#tacticalCard .tac-foe-target').forEach(el=>{ const id=el.dataset.enemy;
@@ -364,6 +374,138 @@ function tacAnimateMoves(st){
 const FX_NS='http://www.w3.org/2000/svg', FX_MAX=24, FX_TTL_MS=5000;
 let FX_SEQ=0, FX_SEEDED=false, ROLLS_DEFAULTED=false; const FX_SEEN=new Set();
 function fxReduce(){ return (typeof window!=='undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+// ── fx2 — FX de dano: números flutuantes, tremor, dreno de HP, morte, rodada, foco ──
+// CSS injetado daqui (<style id="fx2-style">): o <style> do index.html não muda e o pacote fica autocontido.
+(function(){
+  if (document.getElementById('fx2-style')) return;
+  const s=document.createElement('style'); s.id='fx2-style';
+  s.textContent=`
+  /* números flutuantes (dano/cura/errou/imune) */
+  .fx2-num{ font-family:var(--font-mono); font-weight:700;
+    paint-order:stroke; stroke:#0e0b12; stroke-width:3px; stroke-linejoin:round;
+    transform-box:fill-box; transform-origin:center bottom; }
+  .fx2-num.hit{ font-size:17px; fill:#ffb27a; }
+  .fx2-num.crit{ font-size:26px; fill:var(--gold); filter:drop-shadow(0 0 6px rgba(217,196,138,.9)); }
+  .fx2-num.heal{ font-size:17px; fill:#7fd86b; }
+  .fx2-num.resist{ font-size:15px; fill:#8a8f9c; fill-opacity:.8; }
+  .fx2-num.vuln{ font-size:22px; fill:#ff6b81; }
+  .fx2-num.imune{ font-size:12px; fill:var(--stone-300); }
+  .fx2-num.miss{ font-size:12px; letter-spacing:.08em; fill:var(--stone-400); }
+  .fx2-num.l{ animation:fx2NumUpL 1.05s cubic-bezier(.18,.65,.3,1) forwards; }
+  .fx2-num.r{ animation:fx2NumUpR 1.05s cubic-bezier(.18,.65,.3,1) forwards; }
+  .fx2-num.crit, .fx2-num.vuln{ animation:fx2NumCrit 1.3s cubic-bezier(.2,.7,.3,1) forwards; }
+  .fx2-num.miss, .fx2-num.imune{ animation:fx2NumMiss .8s ease-out forwards; }
+  @keyframes fx2NumUpL{ 0%{opacity:0; transform:translate(0,8px) scale(.7);}
+    12%{opacity:1; transform:translate(0,0) scale(1);} 70%{opacity:1;}
+    100%{opacity:0; transform:translate(-8px,-34px) scale(1);} }
+  @keyframes fx2NumUpR{ 0%{opacity:0; transform:translate(0,8px) scale(.7);}
+    12%{opacity:1; transform:translate(0,0) scale(1);} 70%{opacity:1;}
+    100%{opacity:0; transform:translate(8px,-34px) scale(1);} }
+  @keyframes fx2NumCrit{ 0%{opacity:0; transform:translateY(6px) scale(.5);}
+    14%{opacity:1; transform:translateY(-2px) scale(1.3);} 26%{transform:translateY(-4px) scale(1);}
+    75%{opacity:1;} 100%{opacity:0; transform:translateY(-40px) scale(1);} }
+  @keyframes fx2NumMiss{ 0%{opacity:0; transform:translateY(4px);}
+    25%{opacity:.7;} 100%{opacity:0; transform:translateY(-14px);} }
+  /* tremor de tela — no WRAPPER (o transform do token pertence ao slide de movimento) */
+  .tac-mapwrap.fx2-shake{ animation:fx2Shake .24s cubic-bezier(.36,.07,.19,.97); }
+  .tac-mapwrap.fx2-shake-big{ animation:fx2ShakeBig .3s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes fx2Shake{ 0%,100%{transform:translate(0,0);} 20%{transform:translate(-4px,2px);}
+    45%{transform:translate(4px,-2px);} 70%{transform:translate(-2px,-1px);} 88%{transform:translate(1px,1px);} }
+  @keyframes fx2ShakeBig{ 0%,100%{transform:translate(0,0);} 15%{transform:translate(-6px,3px);}
+    35%{transform:translate(6px,-4px);} 55%{transform:translate(-4px,2px);} 75%{transform:translate(3px,-2px);} }
+  /* dreno de HP — fantasma clara encolhe com atraso (token SVG + sidebar) */
+  .fx2-hpghost, .fx2-hpfill{ transform-box:fill-box; transform-origin:left center; }
+  .fx2-hpghost{ transition:transform .6s cubic-bezier(.3,.7,.4,1) .3s; opacity:.85; }
+  .fx2-hpghost-h{ position:absolute; inset:0 auto 0 0; background:#e8d9a0; opacity:.55;
+    transition:width .6s cubic-bezier(.3,.7,.4,1) .3s; }
+  .hpbar{ position:relative; }
+  .hpbar-wrap.fx2-hpflash .hpbar{ animation:fx2HpFlash .5s ease-out; }
+  @keyframes fx2HpFlash{ 0%{filter:brightness(1);} 25%{filter:brightness(1.6);} 100%{filter:brightness(1);} }
+  /* morte — dissolve do token (estado final casa com .tac-tok.dead: opacity .5) */
+  .tac-tok.fx2-dissolve{ animation:fx2Dissolve .9s ease-in forwards; }
+  .tac-tok.fx2-dissolve .tac-disc{ animation:fx2DissolveDisc .9s ease-in forwards;
+    transform-box:fill-box; transform-origin:center; }
+  @keyframes fx2Dissolve{ 0%{opacity:1;} 100%{opacity:.5;} }
+  @keyframes fx2DissolveDisc{ 0%{transform:rotate(0) translateY(0) scale(1);}
+    35%{transform:rotate(-6deg) translateY(0) scale(1.04);}
+    100%{transform:rotate(14deg) translateY(4px) scale(.9);} }
+  /* fantasma de morte: o tacKill remove o token de st.tactical.pos NO MESMO TICK
+     do emit, então na hora do fxPlay o token já não existe no SVG — o dissolve
+     acima nunca acha alvo em morte por dano. O fantasma é desenhado na posição
+     d.at (capturada ANTES do tacKill) e some por completo. */
+  .fx2-ghost{ animation:fx2Ghost .95s ease-in forwards;
+    transform-box:fill-box; transform-origin:center; }
+  .fx2-ghost-disc{ fill:#241c2c; stroke:#9a8fa3; stroke-width:1.5; }
+  .fx2-ghost .tac-x{ fill:#c4485a; font-size:15px; font-weight:700; }
+  @keyframes fx2Ghost{ 0%{opacity:.95; transform:rotate(0) translateY(0) scale(1);}
+    30%{opacity:.85; transform:rotate(-6deg) translateY(0) scale(1.05);}
+    100%{opacity:0; transform:rotate(16deg) translateY(6px) scale(.85);} }
+  /* faixa de rodada + foco no ator ativo */
+  .tac-card{ position:relative; }
+  .fx2-round{ position:absolute; top:12px; left:50%; z-index:5; pointer-events:none;
+    font-family:var(--font-mono); font-size:.78rem; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--gold); background:rgba(27,19,32,.92); border:1px solid rgba(217,196,138,.55);
+    border-radius:999px; padding:6px 18px; white-space:nowrap;
+    animation:fx2Round 1.6s cubic-bezier(.2,.7,.3,1) forwards; }
+  @keyframes fx2Round{ 0%{opacity:0; transform:translateX(calc(-50% - 60px));}
+    18%{opacity:1; transform:translateX(-50%);} 78%{opacity:1; transform:translateX(-50%);}
+    100%{opacity:0; transform:translateX(calc(-50% + 60px));} }
+  .tac-tok.fx2-dim{ opacity:.75; }
+  /* reduced motion — só as classes fx2 (a lista do index.html:518 é explícita e não muda) */
+  @media (prefers-reduced-motion: reduce){
+    .fx2-num, .fx2-round, .fx2-hpghost, .fx2-hpghost-h, .fx2-ghost,
+    .tac-mapwrap.fx2-shake, .tac-mapwrap.fx2-shake-big,
+    .tac-tok.fx2-dissolve, .tac-tok.fx2-dissolve .tac-disc{ animation:none !important; transition:none !important; } }
+  `;
+  document.head.appendChild(s);
+})();
+// Estado módulo-nível do fx2 — padrão "último valor visto pelo render" (como TAC_PREV_POS):
+// efeitos DERIVADOS DE ESTADO (fantasma, banner) não passam por st.fx/FX_SEEN.
+const FX2_NUM_AT={};                        // id do alvo → timestamps recentes (empilha números que chegam juntos)
+const FX2_HP={};                            // id → pct 0–1 do último render (rastro fantasma das barras de HP)
+let FX2_LAST_ROUND=null, FX2_ROUND_T0=0;    // faixa "⚔ Rodada N"
+// slot de empilhamento: quantos números o alvo recebeu nos últimos 900ms (máx 3; o 4º reusa o slot 0)
+function fx2NumSlot(tid){ const now=Date.now(), arr=(FX2_NUM_AT[tid]||[]).filter(t=>now-t<900);
+  const slot=arr.length%3; arr.push(now); FX2_NUM_AT[tid]=arr; return slot; }
+// número flutuante na tac-fx-layer; teto de 12 vivos (legibilidade acima de completude)
+function fx2Num(layer, p, txt, cls, slot){
+  if(layer.querySelectorAll('.fx2-num').length>=12) return;
+  const dx=[0,-14,14][slot%3], dy=slot*6;
+  fxSpawn(layer, `<g transform="translate(${p[0]+dx},${p[1]-TAC_CELL*0.55-dy})">
+    <text class="fx2-num ${cls} ${slot%2?'r':'l'}" text-anchor="middle">${txt}</text></g>`, 1400);
+}
+// tremor no wrapper do mapa (nunca no body; nunca no token — colide com o slide de movimento)
+function fx2Shake(cls){ const w=$('#tacticalCard .tac-mapwrap'); if(w) fxRetrigger(w, cls, 420); }
+// ator da vez (PC OU inimigo) — anel pulsante e fx2-dim derivam disto a cada render (sem estado)
+function fx2ActorId(st){ let id=tacActiveOwner(st);
+  if(!id && mpCombatActive(st)){ const cur=mpCurrentActor(st);
+    if(cur&&cur.kind==='enemy') id=(st.combat.enemies[cur.idx]||{}).id; } return id||null; }
+// dreno de HP: a barra principal cai instantânea no markup; a fantasma nasce no pct ANTIGO
+// e recebe o novo num rAF pós-render — a transição CSS encolhe com atraso (rastro do dano)
+function fx2SyncHpBars(st){
+  const ents=[...(st.characters||[]).map(c=>[c.owner,(c.hp||0)/(c.maxHp||1)]),
+    ...(mpCombatActive(st)?(st.combat.enemies||[]).map(e=>[e.id,Math.max(0,e.curHp)/(e.hp||1)]):[])];
+  for(const [id,pct] of ents){
+    const prev=FX2_HP[id];
+    if(prev==null || fxReduce()){ FX2_HP[id]=pct; continue; }
+    if(pct<prev){ requestAnimationFrame(()=>{ $$(`.fx2-hpghost[data-hpid="${CSS.escape(String(id))}"]`).forEach(el=>el.style.transform=`scaleX(${pct.toFixed(3)})`);
+      $$(`.fx2-hpghost-h[data-hpid="${CSS.escape(String(id))}"]`).forEach(el=>el.style.width=(pct*100)+'%'); }); }
+    else if(pct>prev){ const w=$(`.fx2-hpghost-h[data-hpid="${CSS.escape(String(id))}"]`); if(w&&w.parentElement) fxRetrigger(w.parentElement,'fx2-hpflash',520); }   // cura → flash
+    FX2_HP[id]=pct;
+  }
+}
+// faixa "⚔ Rodada N" — derivada de st.combat.round (estado, não evento). O rebuild via innerHTML
+// mataria a animação; por isso ela é RE-ANEXADA a cada render com animation-delay NEGATIVO
+// (= tempo já decorrido) enquanto durar a janela de 1,6s.
+function fx2RoundBanner(st, card){
+  if(!mpCombatActive(st) || !st.combat) return;
+  if(st.combat.round!==FX2_LAST_ROUND){ FX2_LAST_ROUND=st.combat.round; FX2_ROUND_T0=Date.now(); }
+  if(fxReduce()) return;
+  const dt=Date.now()-FX2_ROUND_T0; if(dt>=1600) return;
+  const el=document.createElement('div'); el.className='fx2-round';
+  el.textContent=`⚔ Rodada ${st.combat.round}`;
+  el.style.animationDelay=`-${dt}ms`; card.appendChild(el);
+}
 function fxCellPx(c){ return c ? [c[0]*TAC_CELL+TAC_CELL/2, c[1]*TAC_CELL+TAC_CELL/2] : null; }
 function fxPosOf(st,id){ const p=(st&&st.tactical&&st.tactical.pos)||{}; return fxCellPx(p[id]); }
 function fxMultCls(mult){ return mult==='imune'?'fx-imune':mult==='vulnerável'?'fx-vuln':mult==='resistência'?'fx-resist':''; }
@@ -397,7 +539,7 @@ function fxDraw(layer,svg,d,st){
     case 'melee':  return fxDraw_melee(layer,d,s,tgtIds,ds,st);
     case 'ranged': return fxDraw_ranged(layer,d,s,tgtIds,st);
     case 'area': case 'breath': return fxDraw_area(layer,d,st);
-    case 'heal':   return fxDraw_heal(layer,st,tgtIds,ds);
+    case 'heal':   return fxDraw_heal(layer,st,tgtIds,ds,d);
     case 'react':  return fxDraw_react(layer,svg,d,st);
     case 'oa':     return fxDraw_oa(layer,d,st);
     case 'stun':   return fxDraw_stun(layer,st,tgtIds);
@@ -409,16 +551,17 @@ function fxDraw_melee(layer,d,s,tgtIds,ds,st){
   tgtIds.forEach(tid=>{ const t=fxPosOf(st,tid); if(!t) return;
     const ang=s?Math.round(Math.atan2(t[1]-s[1],t[0]-s[0])*180/Math.PI):0;
     let glyph;
-    if(d.result==='miss') glyph=`<line class="fx-whiff" x1="-16" y1="0" x2="16" y2="0"/>`;
+    if(d.result==='miss'){ glyph=`<line class="fx-whiff" x1="-16" y1="0" x2="16" y2="0"/>`; fx2Num(layer,t,'errou','miss',fx2NumSlot(tid)); }
     else if(phys==='cortante') glyph=`<path class="fx-slash" d="M-16 -13 A21 21 0 0 1 16 -13"/>`;
     else if(phys==='perfurante') glyph=`<path class="fx-thrust" d="M-19 0 L14 0 M4 -6 L16 0 L4 6"/>`;
     else glyph=`<g class="fx-impact"><circle r="6"/><circle r="13"/><circle r="20"/></g>`;
     const big=d.mult==='vulnerável'?1.3:1;
-    fxSpawn(layer,`<g class="fx-melee ${phys} ${d.result} ${mc}" transform="translate(${t[0]},${t[1]}) rotate(${ang}) scale(${big})" ${ds}>${glyph}${d.mult==='imune'?'<text class="fx-puff" y="-22">sem efeito</text>':''}</g>`,700); });
+    fxSpawn(layer,`<g class="fx-melee ${phys} ${d.result} ${mc}" transform="translate(${t[0]},${t[1]}) rotate(${ang}) scale(${big})" ${ds}>${glyph}</g>`,700); });   // "imune" agora flutua no react (fx2Num) — o antigo "sem efeito" saiu p/ não duplicar
 }
 // RANGED — projétil atacante→alvo, cor por dtype
 function fxDraw_ranged(layer,d,s,tgtIds,st){
   tgtIds.forEach(tid=>{ const t=fxPosOf(st,tid); if(!s||!t) return; const col=fxCol(d.dtype);
+    if(d.result==='miss') fx2Num(layer,t,'errou','miss',fx2NumSlot(tid));
     fxSpawn(layer,`<line x1="${s[0]}" y1="${s[1]}" x2="${t[0]}" y2="${t[1]}" class="fx-bolt-line ${d.result}" stroke="${col.c}"/><circle r="4" fill="${col.g}" class="fx-bolt ${d.result}" style="color:${col.c}"><animateMotion dur="0.3s" fill="freeze" path="M${s[0]},${s[1]} L${t[0]},${t[1]}"/></circle>`,700); });
 }
 // AREA/BREATH — cone (origin→centro) ou burst radial, cor por dtype
@@ -430,23 +573,42 @@ function fxDraw_area(layer,d,st){
     path=`<path class="fx-area cone ${fxMultCls(d.mult)}" d="M${ox} ${oy} L${x1.toFixed(1)} ${y1.toFixed(1)} A${reach.toFixed(1)} ${reach.toFixed(1)} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" style="transform-origin:${ox}px ${oy}px" fill="${col.c}"/>`;
   } else path=`<circle class="fx-area burst ${fxMultCls(d.mult)}" cx="${c[0]}" cy="${c[1]}" r="${reach.toFixed(1)}" style="transform-origin:${c[0]}px ${c[1]}px" fill="${col.c}"/>`;
   fxSpawn(layer,path,1100);
+  if(d.kind==='breath') fx2Shake('fx2-shake-big');   // sopro de dragão sacode o mapa inteiro
 }
-// HEAL — brilho verde/dourado subindo no aliado
-function fxDraw_heal(layer,st,tgtIds,ds){
+// HEAL — brilho verde/dourado subindo no aliado (+N flutuante quando o emissor conhece o valor)
+function fxDraw_heal(layer,st,tgtIds,ds,d){
   tgtIds.forEach(tid=>{ const t=fxPosOf(st,tid); if(!t) return; let sparks='';
     for(let i=0;i<6;i++){ const dx=(i-2.5)*5; sparks+=`<circle class="fx-spark" cx="${t[0]+dx}" cy="${t[1]+TAC_CELL*0.25}" r="2.2" style="animation-delay:${i*60}ms"/>`; }
-    fxSpawn(layer,`<circle class="fx-heal-glow" cx="${t[0]}" cy="${t[1]}" r="${TAC_CELL*0.42}" ${ds}/><text class="fx-plus" x="${t[0]}" y="${t[1]-TAC_CELL*0.4}" text-anchor="middle">+</text>${sparks}`,1250); });
+    fxSpawn(layer,`<circle class="fx-heal-glow" cx="${t[0]}" cy="${t[1]}" r="${TAC_CELL*0.42}" ${ds}/><text class="fx-plus" x="${t[0]}" y="${t[1]-TAC_CELL*0.4}" text-anchor="middle">+</text>${sparks}`,1250);
+    if(d && d.amt>0) fx2Num(layer,t,`+${d.amt}`,'heal',fx2NumSlot(tid)); });   // sem amt (emissor antigo/valor desconhecido) → só o glow
 }
-// REACT — impacto no alvo: tremor (token) + flash; morte = overlay posicional (token já saiu do tabuleiro)
+// REACT — impacto no alvo: número flutuante + tremor (token) + flash; morte = dissolve + overlay posicional
 function fxDraw_react(layer,svg,d,st){
   const p=d.at||fxPosOf(st,d.tgt); if(!p) return;
-  if(d.result==='death'){ const tok=fxTok(svg,d.tgt); if(tok) fxRetrigger(tok,'fx-die',800);
+  if(d.result==='death'){ const tok=fxTok(svg,d.tgt);
+    if(tok) fxRetrigger(tok,'fx2-dissolve',950);   // dissolve termina em opacity .5 = .tac-tok.dead
+    else {
+      // caminho normal da morte por dano: o tacKill já tirou o token do tabuleiro
+      // antes deste playback — desenha um FANTASMA na posição d.at que gira,
+      // afunda e some (achado do verificador: sem isto a morte não tinha animação)
+      const r=(TAC_CELL*0.40).toFixed(1);
+      fxSpawn(layer,`<g transform="translate(${p[0]},${p[1]})"><g class="fx2-ghost">`+
+        `<circle r="${r}" class="fx2-ghost-disc"/>`+
+        `<text text-anchor="middle" dominant-baseline="central" class="tac-x">✕</text></g></g>`,980);
+    }
     fxSpawn(layer,`<circle cx="${p[0]}" cy="${p[1]}" r="${(TAC_CELL*0.42).toFixed(1)}" class="fx-death-puff"/>`,820); return; }
+  // número flutuante ANTES do desvio de miss: imune viaja com result 'miss' (amt 0) e precisa flutuar
+  if(d.mult==='imune') fx2Num(layer,p,'imune','imune',fx2NumSlot(d.tgt));
+  else if(d.amt>0){
+    const v = d.mult==='resistência'?[`${d.amt} ½`,'resist'] : d.mult==='vulnerável'?[`${d.amt} ×2`,'vuln']
+      : d.result==='crit'?[`${d.amt}!`,'crit'] : [String(d.amt),'hit'];
+    fx2Num(layer,p,v[0],v[1],fx2NumSlot(d.tgt));
+  }
   if(d.result==='miss'){ const tok=fxTok(svg,d.tgt); if(tok) fxRetrigger(tok,'fx-whiff-shake',320); return; }
-  if(d.mult==='imune') return;
   const tok=fxTok(svg,d.tgt); const cls=d.mult==='vulnerável'?'fx-shake-big':d.mult==='resistência'?'fx-nudge':d.result==='crit'?'fx-shake-big':'fx-shake';
   if(tok) fxRetrigger(tok,cls,600);
   fxSpawn(layer,`<circle class="fx-flash ${d.mult==='vulnerável'?'big':''}" cx="${p[0]}" cy="${p[1]}" r="${(TAC_CELL*0.40).toFixed(1)}"/>`,500);
+  if(d.result==='crit' || d.heavy) fx2Shake('fx2-shake');   // crítico ou ≥25% do HP máximo → sacode o mapa
 }
 // OA — raio reagente→movedor + selo ⚡ AO
 function fxDraw_oa(layer,d,st){
@@ -583,7 +745,7 @@ function applyDamage(target, amount, type, st, opts){
     const px = (typeof fxPosOf==='function') ? fxPosOf(st, target.id) : null;   // posição antes do tacKill (p/ animação de morte)
     const before=target.curHp; target.curHp=Math.max(0,target.curHp-dmg);
     if (mult==='imune' && st) st.history.push({ role:'scene', text:`✦ ${target.name} é imune a dano de ${t} — sem efeito.` });
-    if (typeof fxEmit==='function') fxEmit(st, { kind:'react', tgt:target.id, at:px, mult, result: opts.crit?'crit':(dmg>0?'hit':'miss') });   // impacto (cobre Fortitude)
+    if (typeof fxEmit==='function') fxEmit(st, { kind:'react', tgt:target.id, at:px, mult, result: opts.crit?'crit':(dmg>0?'hit':'miss'), amt:dmg, heavy: dmg>=Math.max(1,Math.ceil(0.25*target.hp)) });   // impacto (cobre Fortitude); amt/heavy só aditivos (fx2: número + tremor). p/ inimigo o máx é .hp
     if (target.curHp<=0 && before>0){
       if (mpUndeadFortitude(st,target,dmg,t,opts)) return { applied:dmg, mult, down:false, absorbed };
       if (typeof fxEmit==='function') fxEmit(st, { kind:'react', tgt:target.id, at:px, result:'death' });
@@ -592,7 +754,7 @@ function applyDamage(target, amount, type, st, opts){
   } else {
     const px = (typeof fxPosOf==='function') ? fxPosOf(st, target.owner) : null;
     const before=target.hp; target.hp=Math.max(0,target.hp-dmg);
-    if (typeof fxEmit==='function') fxEmit(st, { kind:'react', tgt:target.owner, at:px, mult, result: opts.crit?'crit':(dmg>0?'hit':'miss') });
+    if (typeof fxEmit==='function') fxEmit(st, { kind:'react', tgt:target.owner, at:px, mult, result: opts.crit?'crit':(dmg>0?'hit':'miss'), amt:dmg, heavy: dmg>=Math.max(1,Math.ceil(0.25*target.maxHp)) });   // amt/heavy só aditivos (fx2); p/ PC o máx é .maxHp
     if (target.hp<=0 && before>0){ if (typeof fxEmit==='function') fxEmit(st, { kind:'react', tgt:target.owner, at:px, result:'death' }); tacKill(st,target.owner); }
     if (!opts.noConc && (dmg+absorbed)>0 && typeof concentrationCheckOnDamage==='function') concentrationCheckOnDamage(st,target,dmg+absorbed);
     return { applied:dmg, mult, down:target.hp<=0, absorbed };
@@ -1308,9 +1470,9 @@ async function castFeature(owner, name, targetId, st){
   if(fx.cost){ if(fx.cost.slot){ if(c.spellSlots) c.spellSlots.used=(c.spellSlots.used||0)+1; }
     else { c.resUsed=c.resUsed||{}; c.resUsed[fx.cost.res]=(c.resUsed[fx.cost.res]||0)+(fx.pool?fx.healAmount:1); } }
   if(fx.kind==='selfHeal'){ const h=mpRollDmgExpr(fx.heal).total+(fx.addLevel?(c.level||1):0); c.hp=Math.min(c.maxHp,c.hp+h);
-    st.history.push({role:'roll',noRoll:true,tipo:'cura',label:`${c.name} · ${name}`,total:h,outcome:`+${h} HP`,heal:h}); fxEmit(st,{kind:'heal',tgt:owner}); }
+    st.history.push({role:'roll',noRoll:true,tipo:'cura',label:`${c.name} · ${name}`,total:h,outcome:`+${h} HP`,heal:h}); fxEmit(st,{kind:'heal',tgt:owner,amt:h}); }
   else if(fx.kind==='healPool'){ const ally=(st.characters||[]).find(x=>x.owner===targetId)||c; ally.hp=Math.min(ally.maxHp,ally.hp+fx.healAmount);
-    st.history.push({role:'roll',noRoll:true,tipo:'cura',label:`${c.name} · ${name} → ${ally.name}`,total:fx.healAmount,outcome:`+${fx.healAmount} HP`,heal:fx.healAmount}); fxEmit(st,{kind:'heal',tgt:(ally.owner!=null?ally.owner:owner)}); }
+    st.history.push({role:'roll',noRoll:true,tipo:'cura',label:`${c.name} · ${name} → ${ally.name}`,total:fx.healAmount,outcome:`+${fx.healAmount} HP`,heal:fx.healAmount}); fxEmit(st,{kind:'heal',tgt:(ally.owner!=null?ally.owner:owner),amt:fx.healAmount}); }
   else if(fx.kind==='inspire'){ const ally=(st.characters||[]).find(x=>x.owner===targetId); if(ally){ ally.inspiration={die:fx.die||'1d6'};
     st.history.push({role:'scene',text:`✦ ${c.name} inspira ${ally.name} — próxima rolagem soma ${fx.die||'1d6'}.`}); fxEmit(st,{kind:'heal',tgt:ally.owner}); } }
   else if(fx.kind==='rageOn'){ c.raging=true; st.history.push({role:'scene',text:`✦ ${c.name} entra em FÚRIA! +2 de dano corpo-a-corpo e resistência a dano físico.`}); }
@@ -2390,6 +2552,7 @@ function toggleDictation(){
 // card de ficha no estilo do V1 (clicável → abre a ficha completa, ou o level-up se pulsando)
 function mpCharCard(c, active, idx, luPending){
   const pct = Math.max(0, Math.round((c.hp/c.maxHp)*100));
+  const gpct = (FX2_HP[c.owner]!=null ? FX2_HP[c.owner] : pct/100);   // fantasma no pct do render anterior (FX2_HP é 0–1)
   const sub = `${term(c.race)}${c.subrace?` (${term(c.subrace)})`:''} ${term(c.cls)}${c.fightingStyle?` · ${term(c.fightingStyle)}`:''} Nv${c.level}`;
   const minis = (typeof RULES!=='undefined' ? RULES.abilities : ['FOR','DES','CON','INT','SAB','CAR']).map(ab=>{
     const v = c.abilities ? c.abilities[ab] : '—';
@@ -2409,7 +2572,7 @@ function mpCharCard(c, active, idx, luPending){
       <div class="cc-name">${escapeHtml(c.name)}</div>
       <div class="cc-sub"><span class="player-tag ${active?'p1':'p2'}">${escapeHtml(c.ownerName||c.player||'')}</span> · ${sub}</div>
     </div></div>
-    <div class="hpbar-wrap"><div class="hpbar" style="width:${pct}%"></div><div class="hpbar-label">${c.hp} / ${c.maxHp} HP</div></div>
+    <div class="hpbar-wrap"><div class="fx2-hpghost-h" data-hpid="${escapeHtml(String(c.owner))}" style="width:${(gpct*100).toFixed(1)}%"></div><div class="hpbar" style="width:${pct}%"></div><div class="hpbar-label">${c.hp} / ${c.maxHp} HP</div></div>
     <div class="stat-row"><span>AC <b>${c.ca}</b></span><span>Speed <b>${c.speed}m</b></span><span>Prof <b>+${c.prof}</b></span></div>
     <div class="mini-abilities">${minis}</div>
     ${conds}
@@ -2988,6 +3151,10 @@ function renderGame(){
   // barra de combate (espelhada a todos)
   renderCombatBar(st);
   renderTactical(st);   // mapa tático (grade + névoa + tokens)
+  // dreno fantasma da sidebar FORA de combate (renderTactical retorna cedo e não sincroniza).
+  // Fica DEPOIS do renderTactical de propósito: antes dele, atualizaria FX2_HP e mataria o
+  // rastro dos tokens; em combate esta chamada vira no-op (o renderTactical já sincronizou).
+  fx2SyncHpBars(st);
   // narrativa (com digitação do Mestre) + painel de rolagens espelhado
   renderNarrative(st);
   renderRollLog(st);
@@ -4385,7 +4552,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260803e';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260803f';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();

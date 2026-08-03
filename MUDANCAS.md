@@ -24,6 +24,61 @@ falharam vale tanto quanto o das que deram certo — evita repetir o erro.
 
 ---
 
+## 2026-08-03 — Combate imersivo: números de dano, arena viva e foco de turno
+
+**O que mudou.** O combate ganhou leitura visual: número flutuante em cada dano
+(crítico dourado com "!", cura verde, "errou" esmaecido, ½/×2/imune), tremor do
+mapa em golpe pesado, barra de HP com rastro fantasma que encolhe atrasado,
+morte com token dissolvendo, faixa "⚔ Rodada N" e escurecimento de quem não está
+agindo. E cada arena agora é viva: espuma e respingos na praia, fungos pulsando e
+poça ondulando nas cavernas, brasas subindo das fendas de lava, sigilo de Orcus
+pulsando no naufrágio, estrelas/luar/altar no observatório — derivado dos tiles
+reais dos mapas, não de coordenadas chumbadas.
+
+**Como foi feito.** Pedido do usuário: "5 agentes para desenvolver melhor o
+combate". Rodaram em 3 ondas para não colidirem no mp.js: exploração (mapa do
+motor FX existente com âncoras) + design (espec com valores/keyframes/orçamentos)
+→ implementação em paralelo com posse exclusiva de arquivo (FX de dano no mp.js;
+`arena-fx.js` novo e autocontido, API `ARENA.decorar`, CSS injetado) → verificação
+no browser com combate simulado.
+
+**Decisões de arquitetura que valem reler antes de mexer:**
+- Números saem dos eventos `react`/`heal` já existentes em `st.fx` (campos NOVOS
+  `amt`/`heavy` — aditivos, compatíveis com cliente antigo). Nada de evento novo.
+- Efeitos de EVENTO usam o dedupe `FX_SEEN`; efeitos de ESTADO (banner de rodada,
+  dim, fantasma de HP) usam "último valor visto" em variável de módulo — o SVG é
+  destruído a cada render e há 6-10 renders por turno de inimigo.
+- O banner sobrevive ao rebuild via `animation-delay` NEGATIVO (re-anexado com o
+  tempo já decorrido). A arena idem: markup determinístico em cache (seed fixa
+  por mapa) + delays negativos, senão cada render "resetava" o ciclo visual.
+- Tremor no `.tac-mapwrap`, nunca no token (o token usa transform pro slide de
+  movimento) nem no body.
+- Camada ambiental SOB a névoa — senão fungo brilhando vazaria posição de área
+  não explorada.
+
+**Achado do verificador, corrigido:** a animação de morte era INALCANÇÁVEL — o
+`tacKill` remove o token de `st.tactical.pos` no mesmo tick do emit, então o
+playback nunca achava o token para dissolver. Correção: fantasma (`.fx2-ghost`,
+disco + ✕ que gira, afunda e some) desenhado na posição `d.at`, que é capturada
+antes do `tacKill` exatamente para isso. Verificado pelo caminho real de morte.
+
+**Medido na verificação (browser, combate simulado completo):** 23 números
+flutuantes na luta da praia (hit/crit/errou), nunca >12 simultâneos; camada da
+arena na posição certa (após a grade, sob a névoa) nos 3 mapas testados;
+`renderGame()` com combate + arena = **16,4 ms** em média (teto aceitável: 50);
+zero erros de console; movimento por clique continua funcionando.
+
+**Pendente / não verificável aqui:**
+- **Qualidade VISUAL** — toda a evidência é DOM/console (painel oculto não
+  compõe frames). Falta o usuário jogar um combate e julgar com os olhos.
+- `fx2-shake-big` (sopro de dragão) não flagrado ao vivo — código e CSS conferidos.
+- Celular, multiplayer com 2+ clientes e `prefers-reduced-motion` na prática.
+
+**Arquivos:** `mp.js` (FX + emissões + gancho), `arena-fx.js` (novo),
+`index.html` (script tag + carimbos `20260803f`).
+
+---
+
 ## 2026-08-03 — Asterisco lido em voz alta e as vozes que não mudavam
 
 **O que mudou.** Dois defeitos reportados em jogo, na primeira vez que a voz rodou
