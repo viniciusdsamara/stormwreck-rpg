@@ -2485,7 +2485,11 @@ function mpRollResultText(c, card){
     : `d20=${card.nat} ${fmtMod(card.mod)} = ${card.total}${card.dc?` vs CD ${card.dc} → ${card.outcome}`:''}`;
   const flags = `${card.crit?' (CRÍTICO!)':''}${card.fumble&&!card.autoFail?' (FALHA CRÍTICA!)':''}${card.lucky?' (Sortudo: re-rolou o 1)':''}`;
   const dmg = card.dmg ? ` Dano se acertar: ${card.dmg.total} [${card.dmg.type}] (${card.dmg.detail}).` : '';
-  return `[RESULTADO DA ROLAGEM] ${c.name} rolou ${card.tipo} (${card.abr})${card.prof?' [proficiente]':''}${card.advNote}: ${base}${flags}.${dmg} Narre a consequência e continue (não peça outra rolagem para a mesma ação).`;
+  // O jogador JÁ vê a carta de rolagem na tela, com dado, modificador e CD. Se o
+  // Mestre repetir isso em texto ("O resultado é 13..."), soa a sistema e quebra
+  // a imersão — foi queixa de jogo. Ele recebe os números só para saber o que
+  // aconteceu; quem narra o número é a interface, não ele.
+  return `[RESULTADO DA ROLAGEM] ${c.name} rolou ${card.tipo} (${card.abr})${card.prof?' [proficiente]':''}${card.advNote}: ${base}${flags}.${dmg} Narre APENAS a consequência na ficção, em personagem. NÃO repita o número, não diga "o resultado é/foi", não anuncie "sucesso"/"falha" nem cite o d20 ou a CD — o jogador já vê tudo isso na carta de rolagem. Não peça outra rolagem para a mesma ação.`;
 }
 
 // ============================================================
@@ -4205,7 +4209,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260802e';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260802f';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();
