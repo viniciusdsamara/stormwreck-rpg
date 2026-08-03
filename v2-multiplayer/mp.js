@@ -1854,6 +1854,17 @@ async function enterRoom(){
   await refreshRoom();
   subscribeRoom();
 }
+// O Mestre deve preservar o estado LOCAL ao reler a sala? Só se JÁ estava em jogo
+// e o estado local tem conteúdo. Sem a 1ª condição, a proteção disparava na
+// transição lobby → jogo e abria a tela vazia (ver comentário no refreshRoom).
+function mpKeepLocalState(atual, doBanco){
+  if (typeof amIAdmin !== 'function' || !amIAdmin()) return false;
+  if (!atual || atual.status !== 'playing') return false;        // ainda no lobby: pega o do banco
+  if (!doBanco || doBanco.status !== 'playing') return false;
+  const st = atual.state;
+  return !!(st && Array.isArray(st.characters) && st.characters.length);
+}
+
 async function refreshRoom(){
   if (!ROOM) return;
   const { data: room } = await supa.from('rooms').select('*').eq('id', ROOM.id).single();
@@ -1863,7 +1874,13 @@ async function refreshRoom(){
     // em andamento, ou de um save que expirou no timeout) RESSUSCITA e trava tudo ao voltar de um
     // alt+tab; além disso, trocar o objeto ROOM órfã o `st` que o motor está mutando. Então,
     // jogando como admin, preservamos o estado LOCAL (mesma referência) e só atualizamos os metadados.
-    const keepLocal = (typeof amIAdmin==='function' && amIAdmin()) && ROOM.state && room.status === 'playing';
+    // ATENÇÃO: rooms.state é NOT NULL DEFAULT '{}', então uma sala no lobby já tem
+    // um objeto VAZIO — que em JS é verdadeiro. Testar só `ROOM.state` fazia esta
+    // proteção disparar no exato instante de iniciar a partida: o estado recém-criado
+    // vinha do banco e era sobrescrito pelo {} do lobby, abrindo a tela de jogo vazia
+    // (sem ficha, sem narrativa) até o jogador dar F5. Por isso as duas condições:
+    // só preserva se JÁ estávamos em jogo e se o estado local tem conteúdo de verdade.
+    const keepLocal = mpKeepLocalState(ROOM, room);
     const localState = ROOM.state;
     ROOM = room;
     if (keepLocal) ROOM.state = localState;
@@ -2593,7 +2610,11 @@ function mpRollResultText(c, card){
     : `d20=${card.nat} ${fmtMod(card.mod)} = ${card.total}${card.dc?` vs CD ${card.dc} → ${card.outcome}`:''}`;
   const flags = `${card.crit?' (CRÍTICO!)':''}${card.fumble&&!card.autoFail?' (FALHA CRÍTICA!)':''}${card.lucky?' (Sortudo: re-rolou o 1)':''}`;
   const dmg = card.dmg ? ` Dano se acertar: ${card.dmg.total} [${card.dmg.type}] (${card.dmg.detail}).` : '';
-  return `[RESULTADO DA ROLAGEM] ${c.name} rolou ${card.tipo} (${card.abr})${card.prof?' [proficiente]':''}${card.advNote}: ${base}${flags}.${dmg} Narre a consequência e continue (não peça outra rolagem para a mesma ação).`;
+  // O jogador JÁ vê a carta de rolagem na tela, com dado, modificador e CD. Se o
+  // Mestre repetir isso em texto ("O resultado é 13..."), soa a sistema e quebra
+  // a imersão — foi queixa de jogo. Ele recebe os números só para saber o que
+  // aconteceu; quem narra o número é a interface, não ele.
+  return `[RESULTADO DA ROLAGEM] ${c.name} rolou ${card.tipo} (${card.abr})${card.prof?' [proficiente]':''}${card.advNote}: ${base}${flags}.${dmg} Narre APENAS a consequência na ficção, em personagem. NÃO repita o número, não diga "o resultado é/foi", não anuncie "sucesso"/"falha" nem cite o d20 ou a CD — o jogador já vê tudo isso na carta de rolagem. Não peça outra rolagem para a mesma ação.`;
 }
 
 // ============================================================
@@ -4323,7 +4344,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260802e';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260803b';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();
