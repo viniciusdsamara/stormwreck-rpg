@@ -32,10 +32,22 @@ já falhou.
 
 ## O QUE É ESTE PROJETO
 
-App local (HTML + JS vanilla, sem build, sem framework) onde **duas pessoas no
-mesmo computador** jogam uma campanha de **D&D 5e** com a **IA atuando como
-Mestre (DM)**. Campanha inicial: **Dragons of Stormwreck Isle** (set oficial
-introdutório do D&D 5e).
+App web (HTML + JS vanilla, sem build, sem framework) onde se joga uma campanha
+de **D&D 5e** com a **IA atuando como Mestre (DM)**. Campanha:
+**Dragons of Stormwreck Isle** (set oficial introdutório do D&D 5e).
+
+**Hoje são duas versões, e é importante não confundir:**
+
+| | **V1** (raiz + `v1-offline/`) | **V2** (`v2-multiplayer/`) |
+|---|---|---|
+| Jogadores | 2, mesmo computador | vários, cada um no seu aparelho |
+| Estado | localStorage | Supabase (`rooms.state`, Realtime) |
+| Chamada à IA | direto do browser | Edge Function `dm`, ou Ollama local |
+| Situação | **estável e congelada** | em construção — é onde o trabalho acontece |
+
+**NÃO altere a V1** (`stormwreck.html`, `game.js`, `rules.js`, `campaign.js` da
+raiz e a pasta `v1-offline/`) sem o usuário pedir explicitamente. Salvo pedido em
+contrário, "mexer no projeto" significa mexer na V2.
 
 Princípio que define toda a arquitetura:
 
@@ -46,21 +58,34 @@ Princípio que define toda a arquitetura:
 
 ---
 
-## ARQUIVOS DO PROJETO (já existem nesta pasta)
+## ARQUIVOS DO PROJETO
 
+**V1 — raiz (congelada, não mexer sem pedido):**
 ```
 stormwreck.html   → estrutura + CSS (3 telas: setup, criação, jogo)
 rules.js          → regras D&D: raças, classes, cálculos (mod, HP, AC)
 campaign.js       → A CAMPANHA em cenas + encontros (o "roteiro")
 game.js           → motor: estado, dados, telas, chamada à API
+validate.js       → 33 asserções de regra; `node validate.js` deve dar 33/33
 ```
-
 Carregados nesta ordem dentro do HTML: `rules.js` → `campaign.js` → `game.js`.
 
-Há também uma versão `stormwreck-standalone.html` (3 scripts embutidos inline)
-que é a usada pra rodar em casa com duplo clique — abrir `file://` às vezes
-bloqueia scripts externos por CORS. **Ela é GERADA a partir dos 4 arquivos
-acima; regenere quando mudar algo (ver seção no fim).**
+Há também `stormwreck-standalone.html` (os 3 scripts embutidos inline), usada pra
+rodar com duplo clique — abrir `file://` às vezes bloqueia scripts externos por
+CORS. **É GERADA; regenere com `node build-standalone.js` ao mexer na V1.**
+
+**V2 — `v2-multiplayer/` (onde o trabalho acontece):**
+```
+index.html        → lobby + tela de jogo (3 colunas, portada da V1)
+mp.js             → camada multiplayer: sala, estado, engine do admin, render
+creation-mp.js    → criação de personagem (guiada + conversa com a IA)
+ai.js             → motor da IA: Anthropic (Edge Function) ou Ollama local
+tts.js            → voz do Mestre: navegador ou Piper (ver VOZ.md)
+piper-server.js   → servidor de voz local + iniciar-mesa.js/.bat (túnel)
+rules.js/campaign.js → cópias da V1, reaproveitadas
+```
+
+Detalhe completo de cada arquivo, do backend e do Supabase: **`HANDOFF.md`**.
 
 ---
 
@@ -68,14 +93,18 @@ acima; regenere quando mudar algo (ver seção no fim).**
 
 | Tema | Valor |
 |---|---|
-| Plataforma | HTML único + JS vanilla, sem build |
+| Plataforma | HTML + JS vanilla, **sem build**, sem framework |
 | Modelo de IA | `claude-haiku-4-5` (opção: `claude-sonnet-4-6`) |
-| API | Anthropic Messages API, direto do browser (`anthropic-dangerous-direct-browser-access: true`) |
-| Jogadores | 2 personagens, mesmo dispositivo, turnos alternados |
+| API na V1 | Anthropic Messages API direto do browser (`anthropic-dangerous-direct-browser-access: true`) |
+| API na V2 | Edge Function `dm` do Supabase — **a chave fica no servidor, nunca no cliente** |
+| Motor alternativo | Ollama local (grátis). Só a máquina do admin precisa dele |
+| Jogadores | V1: 2 no mesmo dispositivo. V2: vários, um aparelho cada |
+| Engine na V2 | **o cliente do admin é autoritativo** — só ele chama a IA, rola dados e grava |
 | Criação | Guiada: raça → classe → atributos (4d6 drop lowest) |
-| Idioma | PT-BR, termos de regra em inglês (HP, AC, save, DC) |
+| Idioma | PT-BR; na V2 há 3 modos (`pt` / `pt-en` / `en`) |
 | Campanha | Stormwreck Isle, em cenas |
 | Dados | **Rolados pelo código, NUNCA pela IA** |
+| Voz | Piper local servido pela máquina do Mestre; nunca trava a partida |
 
 ---
 
@@ -102,9 +131,24 @@ Marcadores que o código intercepta (e remove do texto antes de exibir):
 - `[COMBAT_START:id_encontro]` — inicia combate definido em `campaign.js`
 - `[SCENE_COMPLETE]` — cena cumprida; o código faz a transição
 
+Só na V2, além dos acima: `[SUGESTOES:a|b|c]`, `[CHARACTER]` (JSON da ficha na
+criação), `[HIT]`, `[DANO]`, `[CONDICAO]`, `[REMOVER_CONDICAO]`,
+`[REVELAR_LOCAL]`.
+
+**Modelo local não segue o protocolo sozinho.** Medido: só ~17% das respostas do
+`qwen2.5:7b` saem perfeitas. Por isso existem duas redes de proteção no
+`v2-multiplayer/` — `AI.repairMarkers()` (conserta o formato) e
+`mpFixCombatStart()` (converte pedido de ataque fora de combate no
+`COMBAT_START` certo). **Endurecer o prompt já foi tentado e não resolve** — ver
+`MUDANCAS.md`, entrada de 2026-08-02.
+
 ---
 
 ## COMO OS MÓDULOS SE CONECTAM
+
+> Esta seção descreve a **V1**. O `rules.js` e o `campaign.js` valem igual na V2
+> (são cópias), mas o `game.js` **não** — a V2 não o carrega; quem faz o papel
+> dele é o `mp.js` + `creation-mp.js`. Ver `HANDOFF.md`.
 
 **rules.js expõe:** `RULES` (abilities, races, classes, xpTable),
 `abilityMod()`, `fmtMod()`, `computeCA()`, `buildCharacter()`.
@@ -134,26 +178,31 @@ localStorage.
 
 ---
 
-## SUA PRIMEIRA TAREFA NESTA SESSÃO
+## COMO COMEÇAR UMA SESSÃO
 
-1. **Leia** os 4 arquivos (`rules.js`, `campaign.js`, `game.js`,
-   `stormwreck.html`) e me confirme em 3-4 frases que entendeu a arquitetura,
-   citando especificamente como funciona o ciclo de marcadores `[ROLL]`.
+> Esta seção substituiu uma antiga ("SUA PRIMEIRA TAREFA"), da época em que só
+> existia a V1: ela mandava validar um Elfo Mago e um Anão Guerreiro no Node e
+> **parar e esperar**. Um chat novo obedecia isso mesmo quando o pedido era da
+> V2, e travava. Se você veio atrás dela, é aqui.
 
-2. **Valide a lógica no Node** (sem tocar em nada ainda):
-   - `buildCharacter` de um **Elfo Mago** (DES base 15) deve dar **HP 8,
-     AC 13, DES 17, 2 spell slots**.
-   - `buildCharacter` de um **Anão Guerreiro** (CON base 14) deve dar
-     **HP 13, AC 16, CON 16**.
-   - Toda cena com `next` aponta para cena existente; todo `combat` aponta
-     para encontro existente.
-   - 10000 rolagens de d20 dão distribuição ~uniforme.
-   Me mostre os resultados.
+1. **Leia `MUDANCAS.md`** (o que mudou e quando), depois **`HANDOFF.md`** (como
+   está hoje). Este arquivo dá os princípios; aqueles dão o estado.
+2. **Faça o que o usuário pediu.** Não há ritual de entrada obrigatório: não peça
+   permissão pra começar nem devolva um resumo do que leu, a menos que ele peça.
+3. **Antes de commitar**, rode `node validate.js` — tem que dar **33/33**. Se
+   mexeu na V1, regenere o standalone (`node build-standalone.js`).
+4. **Escreva a entrada no `MUDANCAS.md`** e inclua no commit.
 
-3. **Pare e espere.** Só depois disso eu te passo o que quero mudar.
+**Regras que valem sempre:**
 
-Não refatore, não "melhore" e não reescreva nada antes do passo 3. Se algo
-parecer melhorável, **anote e me pergunte** em vez de mudar.
+- Não refatore, não "melhore" e não reescreva o que não foi pedido. Se algo
+  parecer melhorável, **anote e pergunte** em vez de mudar.
+- **NÃO altere a V1** sem pedido explícito.
+- Português do Brasil em tudo que é visível e nas conversas.
+- Não reproduza o conteúdo do Livro do Jogador (direitos autorais) — use
+  `REGRAS-5e.md` como referência mecânica.
+- Decisões caras aqui foram **medidas**. Antes de reabrir uma, procure no
+  `MUDANCAS.md` se ela já foi testada e por que ficou assim.
 
 ---
 
@@ -167,30 +216,44 @@ as 3 tags `<script src="...">` pelos conteúdos inline de `rules.js`,
 
 ---
 
-## TESTES SÃO NO NODE; A API É NO BROWSER
+## O QUE VOCÊ TESTA E O QUE SÓ O USUÁRIO TESTA
 
-Você (Claude Code) testa toda a **lógica** no Node — personagem, dados, fluxo
-de cenas. Mas a **chamada real ao Haiku** só roda no navegador com a chave do
-usuário. Então o ciclo é: você ajusta e valida lógica no terminal; o usuário
-abre o `stormwreck-standalone.html` no browser e testa a narração de verdade.
+Você testa no Node toda a **lógica**: personagem, dados, fluxo de cenas, corte de
+texto, camadas HTTP. Dá pra ir longe — servidores locais sobem aqui, e o
+`piper-server.js --mock` existe justamente pra exercitar o encanamento sem o
+binário instalado.
+
+**O que só o usuário consegue testar** (e por isso deve ser declarado como
+pendente em vez de dado como pronto):
+- narração de verdade da IA, que exige a chave dele ou o Ollama na máquina dele;
+- o fluxo multiplayer com 2+ contas logadas;
+- a voz do Piper e o túnel `cloudflared`;
+- qualquer coisa em celular/tablet.
+
+Seja explícito sobre essa fronteira ao reportar. "Verificado" e "não pude
+verificar" são coisas diferentes e o `MUDANCAS.md` cobra as duas.
 
 ---
 
-## ROADMAP DE MELHORIAS (só quando eu pedir)
+## ROADMAP (só quando o usuário pedir)
 
-- Tracker de iniciativa visual em combate.
-- Prompt caching da Anthropic no system prompt (corta ~90% do input repetido).
+Feito desde que esta lista foi escrita: **tracker de iniciativa** (barra de
+combate espelhada a todos), **prompt caching** (`MP_STATIC_CACHE`, bloco estático
+chaveado por idioma) e **modo 3+ personagens** (a V2 nasceu multiplayer).
+
+Em aberto:
 - Migrar para **Lost Mine of Phandelver**: escrever novo `campaign.js` no mesmo
   formato — a engine não muda.
-- Modo 1 personagem e modo 3+ personagens.
 - Inventário e magias clicáveis na ficha.
+- **M6 — polimento da V2:** espelhar os cards de rolagem para os jogadores
+  (hoje só o admin vê a animação), reconexão, admin ausente, salvar/retomar
+  sala, mobile. Ver `HANDOFF.md`.
 
 ---
 
-## ANTES DE COMEÇAR (recomendação ao usuário)
+## PONTOS DE RETORNO
 
-Rode uma vez no terminal, pra ter um ponto de retorno seguro:
-```bash
-git init && git add -A && git commit -m "versão inicial funcional do chat"
-```
-Assim, se um ajuste quebrar algo, dá pra voltar com um comando.
+O repositório já está sob git e publicado em
+`github.com/viniciusdsamara/stormwreck-rpg`. A V1 estável tem a tag
+**`v1-offline`**. Commite a cada passo estável, com mensagem em português — se um
+ajuste quebrar algo, dá pra voltar com um comando.

@@ -35,12 +35,39 @@ importa — o que já tinha sido tentado e falhado. O registro tem que estar no
 `CLAUDE.md` porque é o único arquivo lido automaticamente; um diário que ninguém
 é obrigado a abrir não serve.
 
+**No mesmo movimento, o `CLAUDE.md` foi desencalhado.** Ele ainda descrevia o
+projeto como era antes do multiplayer, e uma seção chegava a atrapalhar: a
+"SUA PRIMEIRA TAREFA NESTA SESSÃO" mandava validar um Elfo Mago e um Anão
+Guerreiro no Node e **parar e esperar**. Um chat novo obedecia isso mesmo quando
+o pedido era da V2 — rodava a validação da V1 e travava sem fazer o que foi
+pedido. Trocada por "COMO COMEÇAR UMA SESSÃO", que aponta pro diário e diz
+explicitamente que não há ritual de entrada.
+
+Outras defasagens corrigidas no mesmo arquivo:
+- "duas pessoas no mesmo computador" era a V1; agora há uma tabela V1 × V2 e a
+  regra de que "mexer no projeto" significa mexer na V2.
+- A lista de arquivos só tinha a V1. A tabela de decisões dizia que a chamada
+  era direto do browser — verdade na V1, falso na V2, onde passa pela Edge
+  Function com a chave no servidor. Faltavam Ollama, voz e os 3 modos de idioma.
+- A lista de marcadores não tinha os da V2 (`[SUGESTOES]`, `[CHARACTER]`,
+  `[HIT]`, `[DANO]`, `[CONDICAO]`, `[REMOVER_CONDICAO]`, `[REVELAR_LOCAL]`) nem
+  o aviso de que modelo local não segue o protocolo sozinho.
+- O roadmap listava como pendente três coisas **já feitas**: tracker de
+  iniciativa, prompt caching e modo 3+ personagens.
+- "ANTES DE COMEÇAR" mandava rodar `git init` num repositório que já está
+  publicado no GitHub há meses.
+
+Acrescentada também a fronteira entre o que o assistente consegue testar (lógica
+no Node, servidores locais) e o que só o usuário testa (IA de verdade,
+multiplayer com 2 contas, Piper, túnel, celular) — com a instrução de declarar a
+diferença em vez de dar como pronto.
+
 **Pendente / a conferir.** O histórico anterior a hoje foi **reconstruído a
 partir das mensagens de commit**, não de anotações da época — está fiel ao que
 foi feito, mas pode ter perdido decisões discutidas em conversa e nunca
 commitadas. Se você lembrar de alguma, acrescente.
 
-**Arquivos:** `MUDANCAS.md` (novo), `CLAUDE.md`, `HANDOFF.md`.
+**Arquivos:** `MUDANCAS.md` (novo), `CLAUDE.md` (revisão geral), `HANDOFF.md`.
 
 ---
 
