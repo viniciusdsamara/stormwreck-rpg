@@ -1,0 +1,316 @@
+// ====================================================================
+//  TTS — a voz do Mestre. Mesma ideia do ai.js: uma interface, motores
+//  trocáveis, escolha POR DISPOSITIVO no localStorage.
+//
+//    'off'      → mudo
+//    'navegador'→ Web Speech API (grátis, sem instalar, qualquer aparelho)
+//    'piper'    → servidor de voz na máquina do Mestre (piper-server.js)
+//
+//  Diferença importante em relação ao ai.js: o ENDEREÇO do Piper não é por
+//  dispositivo. O Mestre cola a URL do túnel uma vez e ela viaja no
+//  rooms.state pra mesa inteira — celular nenhum configura nada. Um
+//  override local existe só pra máquina do próprio Mestre (localhost).
+//
+//  Regra que vale acima de tudo: VOZ NUNCA TRAVA A PARTIDA. Qualquer erro
+//  aqui degrada em silêncio — cai pro navegador, ou fica mudo, mas nunca
+//  estoura pra fora nem bloqueia a narração.
+// ====================================================================
+const TTS = (() => {
+  const LS_ON     = 'ttsOn';        // ligado neste aparelho
+  const LS_ENGINE = 'ttsEngine';    // 'auto' | 'navegador' | 'piper' | 'off'
+  const LS_VOICE  = 'ttsVoice';     // voiceURI do Web Speech
+  const LS_RATE   = 'ttsRate';
+  const LS_URL    = 'ttsPiperUrl';  // override local (a máquina do Mestre usa localhost)
+
+  const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch(e){ return d; } };
+  const set = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
+
+  const temWebSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  // ---------------- preferências ----------------
+  function ligado()      { return get(LS_ON, '0') === '1'; }
+  function setLigado(v)  { set(LS_ON, v ? '1' : '0'); if (!v) parar(); else destravar(); }
+  function motorPref()   { return get(LS_ENGINE, 'auto'); }
+  function setMotorPref(m){ set(LS_ENGINE, m || 'auto'); }
+  function rate()        { const r = parseFloat(get(LS_RATE, '1')); return isFinite(r) ? r : 1; }
+  function setRate(r)    { set(LS_RATE, String(r || 1)); }
+  function vozNav()      { return get(LS_VOICE, ''); }
+  function setVozNav(v)  { set(LS_VOICE, v || ''); }
+
+  // Endereço do Piper: override local > o que veio da sala. O Mestre põe
+  // http://localhost:5190?k=… no override e não depende do túnel pra si mesmo.
+  let URL_SALA = '';
+  function setEnderecoSala(u){ URL_SALA = (u || '').trim(); }
+  function enderecoSala(){ return URL_SALA; }
+  function urlLocal()    { return get(LS_URL, ''); }
+  function setUrlLocal(u){ set(LS_URL, (u || '').trim()); }
+  function endereco()    { return (urlLocal() || URL_SALA || '').trim(); }
+
+  // A URL colada é uma coisa só: "https://algo.trycloudflare.com?k=token".
+  // Separar aqui evita dois campos no painel e dois cliques de Ctrl+V.
+  function partes(){
+    const bruta = endereco();
+    if (!bruta) return null;
+    try {
+      const u = new URL(bruta);
+      const k = u.searchParams.get('k') || '';
+      return { base: u.origin + u.pathname.replace(/\/+$/, ''), token: k };
+    } catch(e){ return null; }
+  }
+
+  // motor efetivo: 'auto' usa Piper se houver endereço, senão navegador
+  function motor(){
+    if (!ligado()) return 'off';
+    const p = motorPref();
+    if (p === 'off') return 'off';
+    if (p === 'piper') return partes() ? 'piper' : 'off';
+    if (p === 'navegador') return temWebSpeech ? 'navegador' : 'off';
+    return partes() ? 'piper' : (temWebSpeech ? 'navegador' : 'off');
+  }
+
+  // ---------------- texto → frases ----------------
+  // Tira o que não se fala: marcadores do protocolo ([ROLL:…], [COMBAT_START:…])
+  // e o asterisco de itálico do fmtNarr. Sem isto a voz lê "colchete ROLL dois
+  // pontos Atletismo" em voz alta.
+  //
+  // O REQUISITO DIFÍCIL é o streaming: como a gente avança um contador de
+  // caracteres já falados, o começo do texto limpo NÃO PODE mudar quando chega
+  // mais texto. Um `*` de itálico ainda sem par ilustra o problema — enquanto
+  // aberto ele é um caractere comum, e no instante em que fecha o par some,
+  // o texto encolhe e o contador passa a apontar pro lugar errado. Medido: a
+  // narração era falada duas vezes.
+  //
+  // Solução: durante o streaming, CORTAR no abridor pendente (`[` sem `]`,
+  // `*` ímpar) em vez de deixá-lo passar. Assim nada que já foi falado pode
+  // ser reescrito depois — e, de brinde, a voz não lê texto que ainda pode
+  // vir a ser marcação. Sem colapsar espaços nem dar trim aqui, que também
+  // deslocariam o começo; isso fica por conta de cada frase, no cortar().
+  function limpar(t, final){
+    let s = (t || '').replace(/\[[^\]]*\]/g, ' ');       // marcador completo
+    if (final) s = s.replace(/\[[^\]]*$/, ' ');          // marcador truncado no fim
+    else { const i = s.indexOf('['); if (i >= 0) s = s.slice(0, i); }
+    if (((s.match(/\*/g) || []).length % 2) === 1){      // asterisco órfão
+      const j = s.lastIndexOf('*');
+      s = final ? s.slice(0, j) + s.slice(j + 1) : s.slice(0, j);
+    }
+    return s.replace(/\*([^*]+)\*/g, '$1');              // itálico já fechado
+  }
+  // versão de uso avulso (painel, testes): limpa e arruma os espaços
+  function sanitize(t){ return limpar(t, true).replace(/\s+/g, ' ').trim(); }
+
+  const MIN_FRASE = 30;   // abaixo disso a frase é colada na seguinte
+
+  // Corta em frases COMPLETAS e diz quantos caracteres foram consumidos — é o
+  // "quantos" que permite o modo streaming não repetir nem pular nada.
+  //   finalizando=false → segura a última frase em dois casos: se for curta
+  //   (o pedaço seguinte ainda pode se juntar a ela) e se ela terminar
+  //   exatamente no fim do que chegou (pode faltar a aspa de fechamento, como
+  //   em `dragão."`, ou a frase pode nem ter acabado).
+  function cortar(t, finalizando){
+    const re = /[^.!?…]+[.!?…]+["»']?/g;
+    const arruma = f => f.replace(/\s+/g, ' ').trim();
+    const prontas = [], fins = [];
+    let m;
+    while ((m = re.exec(t))){
+      const f = arruma(m[0]);
+      if (!f) continue;
+      if (!finalizando && re.lastIndex >= t.length) break;   // pode estar incompleta
+      if (prontas.length && prontas[prontas.length-1].length < MIN_FRASE){
+        prontas[prontas.length-1] += ' ' + f;
+        fins[fins.length-1] = re.lastIndex;
+      } else {
+        prontas.push(f); fins.push(re.lastIndex);
+      }
+    }
+    if (finalizando){
+      // o rabo sem pontuação também é falado — senão o fim da narração some
+      const sobra = arruma(t.slice(fins.length ? fins[fins.length-1] : 0));
+      if (sobra){
+        if (prontas.length && prontas[prontas.length-1].length < MIN_FRASE) prontas[prontas.length-1] += ' ' + sobra;
+        else prontas.push(sobra);
+        return { prontas, usados: t.length };
+      }
+      return { prontas, usados: fins.length ? fins[fins.length-1] : 0 };
+    }
+    // ainda transmitindo: a última frase curta espera companhia
+    if (prontas.length && prontas[prontas.length-1].length < MIN_FRASE){
+      prontas.pop(); fins.pop();
+    }
+    return { prontas, usados: fins.length ? fins[fins.length-1] : 0 };
+  }
+
+  // ---------------- fila de reprodução ----------------
+  let FILA = [], tocando = false, audioAtual = null, seq = 0;
+
+  function enfileirar(frase){
+    if (!frase) return;
+    FILA.push({ texto: frase, seq });
+    if (!tocando) proxima();
+  }
+
+  function proxima(){
+    const item = FILA.shift();
+    if (!item){ tocando = false; audioAtual = null; return; }
+    if (item.seq !== seq){ return proxima(); }        // narração antiga: descarta
+    tocando = true;
+    const m = motor();
+    if (m === 'piper')          tocarPiper(item.texto);
+    else if (m === 'navegador') tocarNavegador(item.texto);
+    else { tocando = false; FILA = []; }
+  }
+
+  function urlDaFala(texto){
+    const p = partes(); if (!p) return null;
+    return `${p.base}/speak?k=${encodeURIComponent(p.token)}&text=${encodeURIComponent(texto)}`;
+  }
+
+  function tocarPiper(texto){
+    const url = urlDaFala(texto);
+    if (!url) return degradar(texto);
+    const a = new Audio(url);
+    a.preload = 'auto';
+    a.playbackRate = rate();
+    audioAtual = a;
+    let caiu = false;
+    const seguir = () => { if (caiu) return; caiu = true; audioAtual = null; proxima(); };
+    a.onended = seguir;
+    a.onerror = () => {
+      if (caiu) return; caiu = true; audioAtual = null;
+      // Piper fora do ar no meio da mesa: não trava nem cala a partida,
+      // continua pelo navegador.
+      degradar(texto);
+    };
+    // Pré-carrega a próxima enquanto esta toca — o Piper sintetiza em paralelo
+    // e a emenda entre frases fica sem buraco.
+    if (FILA.length && FILA[0].seq === seq){
+      const u2 = urlDaFala(FILA[0].texto);
+      if (u2){ const pre = new Audio(); pre.preload = 'auto'; pre.src = u2; }
+    }
+    const pr = a.play();
+    if (pr && pr.catch) pr.catch(() => {
+      // autoplay bloqueado (iOS antes do primeiro toque) — cala a boca em vez
+      // de empilhar erro no console a cada frase
+      if (caiu) return; caiu = true; audioAtual = null; FILA = []; tocando = false;
+    });
+  }
+
+  function tocarNavegador(texto){
+    if (!temWebSpeech){ tocando = false; FILA = []; return; }
+    const u = new SpeechSynthesisUtterance(texto);
+    const vid = vozNav();
+    if (vid){
+      const v = (window.speechSynthesis.getVoices() || []).find(x => x.voiceURI === vid);
+      if (v){ u.voice = v; u.lang = v.lang; }
+    }
+    if (!u.lang) u.lang = 'pt-BR';
+    u.rate = rate();
+    let caiu = false;
+    const seguir = () => { if (caiu) return; caiu = true; proxima(); };
+    u.onend = seguir; u.onerror = seguir;
+    try { window.speechSynthesis.speak(u); } catch(e){ seguir(); }
+  }
+
+  // Piper falhou nesta frase: fala pelo navegador e segue a fila.
+  function degradar(texto){
+    if (temWebSpeech) tocarNavegador(texto);
+    else proxima();
+  }
+
+  // ---------------- API ----------------
+  let consumidos = 0;   // chars da narração atual já enfileirados
+
+  // Nova narração começando: invalida o que ainda estava na fila da anterior.
+  function comecar(){
+    seq++; FILA = []; consumidos = 0;
+    pararAudio();
+  }
+
+  // Streaming: recebe o texto ACUMULADO e enfileira só as frases novas que já
+  // fecharam. É isto que faz a voz começar antes de o modelo terminar.
+  function alimentar(textoAcumulado){
+    if (motor() === 'off') return;
+    const s = limpar(textoAcumulado || '', false);
+    if (s.length < consumidos) consumidos = 0;     // texto encolheu: recomeça
+    const resto = s.slice(consumidos);
+    if (!resto) return;
+    const { prontas, usados } = cortar(resto, false);
+    if (!prontas.length) return;
+    consumidos += usados;
+    prontas.forEach(enfileirar);
+  }
+
+  // Fim da narração (ou fala que chegou pronta, sem streaming): enfileira o
+  // que sobrou, inclusive o rabo sem pontuação final.
+  function falar(textoCompleto){
+    if (motor() === 'off') return;
+    const s = limpar(textoCompleto || '', true);
+    if (s.length < consumidos) consumidos = 0;
+    const resto = s.slice(consumidos);
+    if (!resto) return;
+    const { prontas, usados } = cortar(resto, true);
+    if (!prontas.length) return;
+    consumidos += usados;
+    prontas.forEach(enfileirar);
+  }
+
+  // Fala avulsa, fora do fluxo da narração (teste do painel, por exemplo).
+  function falarAgora(texto){
+    comecar();
+    falar(texto);
+  }
+
+  function pararAudio(){
+    if (audioAtual){ try { audioAtual.pause(); } catch(e){} audioAtual = null; }
+    if (temWebSpeech){ try { window.speechSynthesis.cancel(); } catch(e){} }
+  }
+  function parar(){ seq++; FILA = []; tocando = false; consumidos = 0; pararAudio(); }
+
+  // iOS/Chrome só tocam áudio depois de um toque do usuário. O botão 🔊 é esse
+  // toque — aproveitamos ele pra "destravar" os dois motores de uma vez.
+  function destravar(){
+    try {
+      const a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=');
+      a.volume = 0; const p = a.play(); if (p && p.catch) p.catch(()=>{});
+    } catch(e){}
+    if (temWebSpeech){
+      try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); } catch(e){}
+    }
+  }
+
+  // ---------------- diagnóstico (painel do Mestre) ----------------
+  async function saude(url){
+    const alvo = (url || '').trim() || endereco();
+    if (!alvo) return { ok:false, error:'sem endereço' };
+    let base, token;
+    try { const u = new URL(alvo); base = u.origin + u.pathname.replace(/\/+$/, ''); token = u.searchParams.get('k') || ''; }
+    catch(e){ return { ok:false, error:'URL inválida' }; }
+    try {
+      const r = await fetch(base + '/health');
+      if (!r.ok) return { ok:false, error:`HTTP ${r.status}` };
+      const j = await r.json();
+      // /health não exige token; então testa uma fala curta pra validar o token
+      const t = await fetch(`${base}/speak?k=${encodeURIComponent(token)}&text=teste`);
+      if (t.status === 403) return { ok:false, error:'token inválido (falta o ?k=… na URL?)' };
+      if (!t.ok) return { ok:false, error:`síntese HTTP ${t.status}` };
+      return { ok:true, engine:j.engine, voice:j.voice, format:j.format };
+    } catch(e){
+      return { ok:false, error:`não respondeu (${e.message})` };
+    }
+  }
+
+  function vozesNavegador(){
+    if (!temWebSpeech) return [];
+    return (window.speechSynthesis.getVoices() || []).filter(v => /^pt/i.test(v.lang || ''));
+  }
+
+  return {
+    ligado, setLigado, motorPref, setMotorPref, motor,
+    rate, setRate, vozNav, setVozNav, vozesNavegador,
+    setEnderecoSala, enderecoSala, urlLocal, setUrlLocal, endereco,
+    comecar, alimentar, falar, falarAgora, parar, destravar, saude,
+    sanitize, limpar, cortar, temWebSpeech, MIN_FRASE
+  };
+})();
+
+// deixa o Node testar as funções puras (cortar/sanitize) sem navegador
+if (typeof module !== 'undefined' && module.exports) module.exports = TTS;

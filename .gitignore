@@ -9,3 +9,8 @@ validate.py
 # Artefatos de desenvolvimento local (servidor estático e config do preview).
 server.js
 .claude/
+
+# Voz do Mestre (piper-server.js): cache de áudio e token, ambos LOCAIS.
+v2-multiplayer/.cache-voz/
+v2-multiplayer/.piper-token
+v2-multiplayer/vozes/
