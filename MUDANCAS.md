@@ -73,6 +73,15 @@ Com ele de pé, o túnel foi verificado de fora: `/health` 200, `/speak` **200 c
 `audio/mpeg`, 37 KB em 0,89 s** (ida à internet + síntese + volta), `Range` 206 e
 token errado 403. Um `.bat` de duplo clique agora sobe voz + túnel e copia a URL.
 
+**A armadilha do interruptor.** Em jogo a voz não saiu, com servidor certo e teste
+verde. Causa: `ligado()` vem `'0'` por padrão e `motor()` devolve `'off'` quando
+não está ligado — e `alimentar`/`falar`/`finalizar` **desistem em silêncio** nesse
+caso. O botão "Testar conexão" verifica o servidor e guarda a URL, mas **não liga
+a narração**; dava para testar com sucesso, compartilhar com a mesa e não ouvir
+nada, sem pista nenhuma do motivo. Agora, quando o teste passa e a narração está
+desligada, a nota avisa em vez de dar só o ✅. Verificado no navegador: com a
+narração ligada, a frase vai pro `/speak` e volta `206`.
+
 **Pendente.**
 - **A voz ainda não foi escolhida.** O `pt_BR-faber-medium` foi instalado por ser
   o que o `VOZ.md` indica; a `voz-teste.html` compara alternativas e ninguém rodou.

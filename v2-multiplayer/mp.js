@@ -2266,7 +2266,10 @@ async function ttsTestarServidor(){
   TTS.setUrlLocal(url);                 // guarda para esta máquina
   nota.innerHTML = `✅ Conectado — motor ${escapeHtml(h.engine)}, voz ${escapeHtml(h.voice||'?')}, `
                  + `áudio ${escapeHtml(h.format||'?')}.`
-                 + (h.engine === 'mock' ? '<br>⚠ Modo simulado: vai sair um bipe, não uma voz.' : '');
+                 + (h.engine === 'mock' ? '<br>⚠ Modo simulado: vai sair um bipe, não uma voz.' : '')
+                 // Servidor certo + narração desligada = silêncio sem explicação.
+                 // Acontece porque "Ouvir a narração" vem desmarcado e testar não liga.
+                 + (TTS.ligado() ? '' : '<br>⚠ <b>A narração está desligada</b> — marque "🗣️ Ouvir a narração do Mestre" aqui em cima, senão o Mestre continua mudo.');
   updateTtsBtn(); renderVoiceModal();
 }
 
@@ -4344,7 +4347,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260803b';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260803c';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();
