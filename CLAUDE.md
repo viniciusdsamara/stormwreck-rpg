@@ -6,6 +6,30 @@
 
 ---
 
+## ⚠ ANTES DE QUALQUER COISA: LEIA O DIÁRIO E ESCREVA NELE
+
+Este arquivo descreve o projeto, mas **está sempre atrás do que já foi feito**.
+Três arquivos, três papéis — leia os três antes de agir:
+
+| Arquivo | Responde |
+|---|---|
+| **`MUDANCAS.md`** | **o que mudou e quando** — leia primeiro, do topo pra baixo |
+| `HANDOFF.md` | como o projeto está hoje (arquitetura, backend, fases) |
+| `CLAUDE.md` (este) | princípios e decisões que não se reabrem |
+
+**Obrigação de toda sessão que alterar qualquer coisa:** acrescentar uma entrada
+no topo do `MUDANCAS.md`, **antes do commit e dentro dele**. Uma entrada por
+sessão, não por commit. O formato e as quatro perguntas que ela precisa responder
+(o que mudou, por quê, o que ficou pendente, arquivos e commits) estão no próprio
+`MUDANCAS.md`.
+
+Isso não é burocracia: as decisões caras deste projeto foram **medidas**, e sem o
+registro o próximo chat refaz a medição ou, pior, desfaz a decisão sem saber que
+ela custou. Vários itens do diário existem exatamente porque uma tentativa óbvia
+já falhou.
+
+---
+
 ## O QUE É ESTE PROJETO
 
 App local (HTML + JS vanilla, sem build, sem framework) onde **duas pessoas no

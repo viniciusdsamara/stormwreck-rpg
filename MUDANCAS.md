@@ -1,0 +1,202 @@
+# MUDANÇAS — diário de bordo
+
+> **Para quem abre um chat novo neste projeto:** leia este arquivo primeiro. Ele
+> conta **o que mudou e quando**. O `HANDOFF.md` conta **como o projeto está
+> hoje** — os dois se completam e nenhum substitui o outro.
+
+## Regra (vale para todo assistente que mexer aqui)
+
+Toda alteração ganha uma entrada **no topo** desta lista, escrita **antes do
+commit** e incluída nele. Uma entrada por sessão de trabalho, não por commit:
+agrupe o que foi feito junto.
+
+Cada entrada precisa responder quatro coisas:
+
+1. **O que mudou** — em uma frase que se entenda daqui a seis meses.
+2. **Por quê** — o problema real que motivou. Sem isso ninguém sabe se ainda vale.
+3. **O que ficou pendente** — o que não foi feito, o que não foi testado, e o que
+   depende do usuário. É a parte mais útil e a mais esquecida.
+4. **Arquivos e commits** — pra achar o diff sem garimpar o `git log`.
+
+Se uma decisão foi **revertida ou substituída**, não apague a entrada antiga:
+escreva a nova dizendo que substitui a anterior. O histórico de tentativas que
+falharam vale tanto quanto o das que deram certo — evita repetir o erro.
+
+---
+
+## 2026-08-03 — Este diário passa a existir
+
+**O que mudou.** Criado o `MUDANCAS.md` e amarrado no `CLAUDE.md` (que todo chat
+carrega sozinho ao abrir o projeto) e no `HANDOFF.md`.
+
+**Por quê.** O `HANDOFF.md` descreve o **estado** do projeto, não a **história**.
+Um chat novo não tinha como saber o que havia mudado, quando, nem — o que mais
+importa — o que já tinha sido tentado e falhado. O registro tem que estar no
+`CLAUDE.md` porque é o único arquivo lido automaticamente; um diário que ninguém
+é obrigado a abrir não serve.
+
+**Pendente / a conferir.** O histórico anterior a hoje foi **reconstruído a
+partir das mensagens de commit**, não de anotações da época — está fiel ao que
+foi feito, mas pode ter perdido decisões discutidas em conversa e nunca
+commitadas. Se você lembrar de alguma, acrescente.
+
+**Arquivos:** `MUDANCAS.md` (novo), `CLAUDE.md`, `HANDOFF.md`.
+
+---
+
+## 2026-08-03 — Narração falada: a voz do Mestre
+
+**O que mudou.** O Mestre agora **fala**. Camada de voz completa: servidor local
+de síntese, motor trocável, painel por aparelho e lançador que sobe a mesa
+inteira num duplo clique.
+
+**Por quê.** A campanha era só texto e o usuário queria voz sem custo por uso.
+Descartada a nuvem paga; o alvo era rodar local na máquina dele (RX 6600 XT +
+Ryzen 5 7000). Ficou decidido que a **GPU não entra** — gfx1032 não tem ROCm
+oficial (é o mesmo motivo do 7B rodar a 13 tok/s) e o Piper roda em CPU de sobra.
+
+**As duas restrições que definiram a arquitetura** (não reabrir sem ler isto):
+
+1. **Celular não roda Piper** — falta CPU e falta binário. Só pode receber áudio
+   pronto.
+2. **A página é HTTPS e não pode chamar `http://`.** O `localhost` é a única
+   exceção da regra — salva a máquina do Mestre, não as dos outros. **IP de LAN
+   não tem essa isenção**, mesma casa ou não. Foi por isso que "cada aparelho
+   chama o Piper pela rede" foi descartado, e por isso entrou o túnel.
+
+Resultado: a máquina do Mestre sintetiza **uma vez** e serve a mesa toda, via
+túnel `cloudflared` (conexão de saída — sem porta no roteador). Isso dispensou a
+alternativa que estava na mesa antes: gerar MP3 e subir pro Supabase Storage.
+
+**Três armadilhas pagas, documentadas pra não voltarem:**
+
+- **Range requests não são opcionais.** O Safari do iPhone pede
+  `Range: bytes=0-1` antes de tocar e desiste se vier `200` em vez de `206`.
+- **O saneamento do texto tem que ser estável durante o streaming.** A voz sai
+  frase a frase e um contador marca o que já foi falado; se o texto limpo mudar
+  de tamanho no começo, o contador desalinha e **a narração é falada duas
+  vezes**. Causa encontrada: o `*` de itálico é caractere comum até o par
+  fechar, e aí some. Correção: durante o streaming, **cortar** no abridor
+  pendente (`[` sem `]`, `*` ímpar) em vez de deixá-lo passar.
+- **`TTS.finalizar()`, nunca `TTS.falar(resposta)`** no cliente do Mestre. A
+  resposta final não é igual ao que foi transmitido — o `mpFixCombatStart`
+  reescreve o texto — e a diferença desalinha o mesmo contador.
+
+**Verificado aqui:** cache (5 pedidos simultâneos do mesmo texto = 1 síntese),
+Range 206, CORS, token, streaming frase a frase nos dois clientes (Mestre e
+jogador), e degradação com o servidor fora do ar (cai pro navegador sem travar).
+O corte em frases foi testado em 72 combinações (8 narrações × 9 tamanhos de
+pedaço, de 1 a 999 caracteres). `validate.js` 33/33. V1 intocada.
+
+**Pendente:**
+- **Ninguém ouviu o Piper de verdade** — aqui só rodou o modo `--mock` (bipe).
+  Falta o usuário instalar o binário e a voz `pt_BR-faber-medium`.
+- **O túnel nunca subiu de verdade**; só o caminho `--sem-tunel` foi exercitado.
+  Se algo furar, o suspeito é o `cloudflared` (versão/PATH), não a lógica.
+- **Falta escolher a voz** na `voz-teste.html` — e no celular ela só abre pela
+  URL do Pages, que serve o `master`; a branch ainda não foi mesclada.
+
+**Arquivos:** `v2-multiplayer/` — novos `tts.js`, `piper-server.js`,
+`iniciar-mesa.js`, `iniciar-mesa.bat`, `voz-teste.html`, `VOZ.md`; alterados
+`mp.js`, `index.html`. Raiz: `HANDOFF.md` (seção 5c), `.gitignore`.
+**Commits:** `086f513`, `db76fe6`, `7b3b4b7`.
+
+---
+
+## 2026-08-02 — Motor de IA local (Ollama), streaming e o combate que não começava
+
+**O que mudou.** O Mestre passou a poder rodar num modelo **local e grátis**, com
+a narração aparecendo em tempo real.
+
+**Por quê.** Cada sessão custava tokens da Anthropic. Com Ollama na máquina do
+Mestre o custo vai a zero — e como só o cliente do admin chama a IA, só a máquina
+dele precisa do modelo.
+
+**Decisões medidas (não reabrir sem medir de novo):**
+- **Motor híbrido:** criação de personagem na nuvem, partida no Ollama. A criação
+  exige JSON válido e o modelo local só acerta ~77%; em jogo, os marcadores saem
+  100%. Criar acontece uma vez por jogador e custa centavos.
+- **Temperatura 0.25**, não 0.8. A 0.8 o modelo local erra o formato dos
+  marcadores com frequência; a 0.25 a conformidade vai a 100%.
+- **Modelo padrão `qwen2.5:7b-instruct`**, apesar do 3b ser 4,5x mais rápido
+  (59 contra 13 tok/s). O 3b foi reprovado no que importa: inicia combate em 56%
+  contra 100% do 7b, e vaza pedaços da instrução dentro da narração.
+- **`keep_alive: 30m`** — o Ollama descarrega o modelo após 5 min parado, e numa
+  mesa com pausas cada jogada pagava o recarregamento de 4,7 GB.
+
+**O combate que nunca começava.** Dava pra "derrotar" inimigos só narrando, sem
+iniciativa nem dados: o Mestre pedia `[ROLL:ataque]` em vez de
+`[COMBAT_START:id]` — 0/9 no 3b **e** no 7b. Endurecer o prompt não resolveu, e
+escrever "NÃO pode conter [ROLL:ataque]" piorou (o modelo trocou por
+`[ROLL:Atletismo]`, uma saída lateral pior). A garantia virou **código**:
+`mpFixCombatStart()` converte pedido de ataque fora de combate, em cena que tem
+encontro, no `COMBAT_START` certo. Vale pra qualquer motor. 7b foi a 6/6.
+
+**Armadilha registrada:** o `model` que chega no adaptador é o da **nuvem**
+(`ROOM.model`) — quem chama não sabe qual motor está ativo. Mandar esse nome pro
+Ollama dá `404 model not found`. O modelo local vem **sempre** de
+`AI.ollamaModel()`. Passou despercebido porque o teste chamava `AI.chat()`
+direto, sem o campo `model`.
+
+**De quebra:** ficou provado que o Private Network Access do Chrome **não**
+bloqueia — a página HTTPS do Pages fala com o servidor local. O 404 vinha do
+próprio Ollama.
+
+**Pendente:** o modo econômico agora decide pelo motor (no Ollama o token é
+grátis, então narração pobre era desperdício), mas a escolha explícita do Mestre
+continua mandando.
+
+**Arquivos:** `v2-multiplayer/ai.js` (novo), `mp.js`, `index.html`,
+`creation-mp.js`, `test-ollama*.js`.
+**Commits:** `b91dac8` → `0b588c3` (11 commits).
+
+---
+
+## 2026-06-28 — Modo econômico, perfil do personagem e campanha canônica
+
+**O que mudou.** Modo econômico (gasta o mínimo de IA durante a jogatina); o
+Mestre passou a acessar defeitos e motivações do personagem na narrativa; e a
+campanha ganhou elementos canônicos de Stormwreck Isle. Mapa tático com
+fit-to-screen.
+
+**Por quê.** O output do Haiku custa 5x a entrada — encurtar a narração e o
+histórico, e deixar o turno dos inimigos ser narrado pelo sistema, corta a maior
+parte do gasto.
+
+**Commits:** `1249123`, `c8bf84d`, `967b93f`, `30972c4`, `b193998`.
+
+---
+
+## 2026-06-27 — Combate tático: a grande safra
+
+**O que mudou.** 39 commits construindo o combate tático em tabuleiro. Em blocos:
+
+- **Pipeline de dano (P0):** caminho único, com resistências, imunidades e
+  fraquezas dos monstros.
+- **Condições (P1a):** passaram a afetar ataques de verdade — vantagem,
+  desvantagem, crítico automático — e a ter duração, em vez de valerem pra
+  sempre.
+- **Reações (P1b):** ataques de oportunidade.
+- **Habilidades de classe (P1c):** resolvidas por código no tabuleiro.
+- **Concentração, buffs/debuffs (P2)** e **áreas de efeito com fogo amigo (P3).**
+- **Apresentação:** dados 3D com a forma de cada tipo, intro de iniciativa, card
+  de "de quem é a vez", telegrafia de movimento/ataque, inimigo emergindo da
+  névoa, movimento passo a passo na grade.
+- **i18n:** três modos de idioma (pt / pt-en / en) numa camada de exibição.
+- **Mobile:** UI de combate consertada em telas estreitas.
+
+**A caça mais longa: a trava do alt+tab.** Sete commits atrás da mesma falha —
+trocar de janela travava a partida. Passaram por suspeitos errados (overlay de
+dados prendendo o clique, `engineBusy`, `saveState` pendurando, o Mestre relendo
+o próprio estado). **A causa real, confirmada por diagnóstico:** `refreshRoom`
+zerava `MEMBERS`. Fica registrado porque o sintoma é genérico e convida a
+reincidir nos mesmos becos.
+
+**Commits:** `b47d59e` → `baca556` (39 commits).
+
+---
+
+## Antes disso
+
+V1 single-player, congelada na tag `v1-offline`. Não é tocada sem pedido
+explícito — ver `CLAUDE.md`.

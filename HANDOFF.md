@@ -4,6 +4,11 @@
 > continuar o trabalho usando só este repositório. Leia tudo antes de agir. Comunique-se
 > em **português do Brasil**. Há duas versões: **V1 (single-player, estável e congelada)**
 > e **V2 (multiplayer, em construção)**. **NÃO altere o V1** sem o usuário pedir.
+>
+> **Leia o `MUDANCAS.md` antes deste arquivo.** Ele é o diário de bordo: diz o que mudou
+> e quando. Este aqui diz como o projeto **está**; o diário diz como ele **chegou aqui**,
+> incluindo tentativas que falharam e decisões que foram medidas. E toda sessão que
+> alterar qualquer coisa **precisa acrescentar uma entrada lá**.
 
 ---
 
