@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste de vozes — Tormenta de Stormwreck</title>
+<style>
+  :root{
+    --basalt-900:#0e0b12; --basalt-800:#15111a; --basalt-700:#1e1925; --basalt-600:#2c2536;
+    --ember:#e8843c; --ember-d:#c4682e; --parch:#ece3d4; --stone-400:#9a8fa3; --stone-300:#c4bccb;
+    --myco:#5a8f6b; --blood:#c4485a; --azure:#5fa8c7; --gold:#d9c48a; --gold-bone:#d4b483;
+    --font-display:'Iowan Old Style','Palatino Linotype','Palatino','Book Antiqua',Georgia,serif;
+    --font-body:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    --font-mono:'SF Mono','Cascadia Mono','Courier New',monospace;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--basalt-900); color:var(--parch); font-family:var(--font-body);
+        line-height:1.55; padding:24px 16px 80px; }
+  .wrap{ max-width:820px; margin:0 auto; }
+  h1{ font-family:var(--font-display); color:var(--gold-bone); font-size:1.7rem; margin:0 0 4px; }
+  .eyebrow{ font-family:var(--font-mono); font-size:0.64rem; letter-spacing:0.22em;
+            text-transform:uppercase; color:var(--ember); }
+  h2{ font-family:var(--font-mono); font-size:0.66rem; letter-spacing:0.16em; text-transform:uppercase;
+      color:var(--ember); margin:30px 0 10px; border-bottom:1px solid var(--basalt-600); padding-bottom:6px; }
+  p.lead{ color:var(--stone-300); font-size:0.92rem; margin:6px 0 0; }
+  .card{ background:var(--basalt-800); border:1px solid var(--basalt-600); border-radius:12px;
+         padding:16px; margin-bottom:12px; }
+  label{ display:block; font-family:var(--font-mono); font-size:0.66rem; letter-spacing:0.1em;
+         text-transform:uppercase; color:var(--stone-400); margin-bottom:6px; }
+  select, textarea, input{ width:100%; background:var(--basalt-900); border:1px solid var(--basalt-600);
+         color:var(--parch); border-radius:8px; padding:10px; font-family:var(--font-body); font-size:0.9rem; }
+  textarea{ min-height:120px; resize:vertical; line-height:1.5; }
+  select:focus, textarea:focus, input:focus{ outline:none; border-color:var(--ember); }
+  .btn{ background:linear-gradient(180deg,var(--ember),var(--ember-d)); color:#1a1018; border:none;
+        border-radius:10px; padding:10px 18px; font-weight:600; font-size:0.88rem; cursor:pointer; }
+  .btn:disabled{ opacity:0.4; cursor:not-allowed; }
+  .btn.ghost{ background:var(--basalt-700); color:var(--parch); border:1px solid var(--basalt-600); }
+  .row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .row > *{ flex:0 0 auto; }
+  .grid2{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+  .sliders{ display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-top:12px; }
+  .sliders input[type=range]{ padding:0; accent-color:var(--ember); }
+  .voice-list{ max-height:340px; overflow-y:auto; border:1px solid var(--basalt-600); border-radius:10px; }
+  .voice{ display:flex; align-items:center; gap:10px; padding:10px 12px;
+          border-bottom:1px solid var(--basalt-700); }
+  .voice:last-child{ border-bottom:none; }
+  .voice.sel{ background:rgba(232,132,60,0.10); }
+  .voice .nm{ flex:1 1 auto; min-width:0; }
+  .voice .nm b{ display:block; font-size:0.88rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .voice .nm span{ font-family:var(--font-mono); font-size:0.66rem; color:var(--stone-400); }
+  .tag{ font-family:var(--font-mono); font-size:0.58rem; letter-spacing:0.08em; text-transform:uppercase;
+        padding:2px 7px; border-radius:20px; border:1px solid currentColor; white-space:nowrap; }
+  .tag.neural{ color:var(--myco); }
+  .tag.local{ color:var(--stone-400); }
+  .tag.br{ color:var(--gold); }
+  .mini{ background:var(--basalt-700); color:var(--parch); border:1px solid var(--basalt-600);
+         border-radius:7px; padding:6px 11px; font-size:0.8rem; cursor:pointer; }
+  .mini:hover{ border-color:var(--ember); }
+  .diag{ font-family:var(--font-mono); font-size:0.74rem; color:var(--stone-300); }
+  .diag b{ color:var(--parch); }
+  .verdict{ border-left:3px solid var(--ember); padding-left:14px; margin:14px 0; }
+  .warn{ color:var(--gold); }
+  .bad{ color:var(--blood); }
+  .ok{ color:var(--myco); }
+  .now{ font-family:var(--font-display); font-size:1.02rem; color:var(--parch); min-height:3em;
+        background:var(--basalt-900); border:1px dashed var(--basalt-600); border-radius:10px; padding:14px; }
+  .now .said{ color:var(--stone-400); }
+  .now .cur{ color:var(--ember); }
+  ol.steps{ padding-left:20px; color:var(--stone-300); font-size:0.9rem; }
+  ol.steps li{ margin-bottom:8px; }
+  code{ font-family:var(--font-mono); font-size:0.82em; background:var(--basalt-700);
+        padding:1px 5px; border-radius:4px; color:var(--gold-bone); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow">Ferramenta de desenvolvimento</div>
+  <h1>Teste de vozes do Mestre</h1>
+  <p class="lead">
+    Ouça as vozes que <em>este aparelho</em> tem, falando um trecho de verdade da campanha.
+    Abra esta mesma página no <b>Chrome</b>, no <b>Edge</b> e no <b>celular</b> — o catálogo de vozes
+    muda em cada um, e é essa diferença que decide o que vale implementar.
+  </p>
+
+  <h2>1 · O que este aparelho tem</h2>
+  <div class="card diag" id="diag">medindo…</div>
+
+  <h2>2 · Texto de teste</h2>
+  <div class="card">
+    <label for="trecho">Trecho da campanha</label>
+    <select id="trecho"></select>
+    <div style="height:12px"></div>
+    <label for="txt">Texto (editável — cole o que quiser)</label>
+    <textarea id="txt"></textarea>
+    <p class="lead" style="font-size:0.8rem;margin-top:8px">
+      O texto passa pelo mesmo saneamento que o jogo vai usar: marcadores <code>[ROLL:…]</code> e
+      os asteriscos de itálico são removidos antes de falar. O que a voz recebe de fato é:
+    </p>
+    <div class="diag" id="limpo" style="margin-top:6px"></div>
+  </div>
+
+  <h2>3 · Vozes disponíveis</h2>
+  <div class="card">
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn" id="btnPlay">▶ Falar com a voz escolhida</button>
+      <button class="btn ghost" id="btnAll">⇊ Ouvir todas as pt-BR em sequência</button>
+      <button class="btn ghost" id="btnStop">■ Parar</button>
+    </div>
+    <div class="row" style="margin-bottom:12px">
+      <label style="margin:0"><input type="checkbox" id="soBr" checked style="width:auto;margin-right:6px">
+        só português</label>
+    </div>
+    <div class="voice-list" id="vozes">carregando vozes…</div>
+    <div class="sliders">
+      <div>
+        <label>Velocidade — <span id="vRate">1.00</span></label>
+        <input type="range" id="rate" min="0.5" max="1.6" step="0.05" value="1">
+      </div>
+      <div>
+        <label>Tom — <span id="vPitch">1.00</span></label>
+        <input type="range" id="pitch" min="0.5" max="1.5" step="0.05" value="1">
+      </div>
+      <div>
+        <label>Volume — <span id="vVol">1.00</span></label>
+        <input type="range" id="vol" min="0" max="1" step="0.05" value="1">
+      </div>
+    </div>
+  </div>
+
+  <h2>4 · Falando agora</h2>
+  <div class="card">
+    <div class="now" id="now">—</div>
+    <p class="lead" style="font-size:0.8rem;margin-top:10px">
+      O texto é quebrado em frases e falado uma a uma — do mesmo jeito que vai funcionar no jogo,
+      pra voz começar enquanto o modelo ainda escreve o resto. A frase em laranja é a que está saindo.
+    </p>
+  </div>
+
+  <h2>5 · Piper local (fase 2)</h2>
+  <div class="card">
+    <p class="lead" style="margin-top:0">
+      Ainda não construído. Quando o wrapper local existir, este botão vai sintetizar o mesmo
+      trecho com o Piper pra você comparar A/B com as vozes acima, no mesmo texto.
+    </p>
+    <div class="row">
+      <button class="btn ghost" id="btnPiper">⚙ Procurar Piper em localhost:5190</button>
+      <span class="diag" id="piperSt">não testado</span>
+    </div>
+  </div>
+
+  <h2>6 · Como decidir</h2>
+  <div class="card">
+    <ol class="steps">
+      <li><b>Chrome no PC:</b> provavelmente só vozes <span class="tag local">local</span> da Microsoft
+        (Maria, Daniel). É o "robô de GPS" que te incomodou. Se estiver ruim mesmo, confirma que
+        precisamos do Piper.</li>
+      <li><b>Edge no PC:</b> procure vozes marcadas <span class="tag neural">neural/online</span> —
+        nomes como <i>Thalita</i>, <i>Antonio</i>, <i>Francisca</i>, com "Natural" ou "Online" no nome.
+        Se soarem boas, o multiplayer no PC está resolvido sem infra nenhuma.</li>
+      <li><b>Celular:</b> Android costuma ter a voz do Google pt-BR, que é bem melhor que a do Windows;
+        iPhone tem a Luciana (e vozes "aprimoradas" que você baixa em Ajustes → Acessibilidade → Fala).
+        Teste os dois — é o cenário que mais me preocupa.</li>
+      <li>Me diga <b>qual voz, em qual navegador, em qual aparelho</b> te agradou e qual não. Com isso
+        eu sei se construo o Piper com distribuição de áudio ou se dá pra resolver mais barato.</li>
+    </ol>
+  </div>
+
+</div>
+
+<script>
+// ====================================================================
+//  Teste de vozes — mede o que CADA aparelho oferece via Web Speech API.
+//  Nada aqui vai pro jogo: é ferramenta de decisão. O único trecho que
+//  será reaproveitado é o ttsSanitize/splitFrases, que já é o que o
+//  tts.js vai usar.
+// ====================================================================
+const $ = s => document.querySelector(s);
+
+// --- trechos reais da campanha (readAloud do campaign.js) ---
+const TRECHOS = {
+  chegada: { nome: 'Chegada — narração + fala de PNJ (o capitão Sabast)', txt:
+    `O barco mercante *Próspero* corta as ondas cinzentas rumo a Stormwreck Isle. Vocês foram contratados — ou pediram carona — para entregar suprimentos ao claustro de Dragon's Rest. O capitão, um meio-orc taciturno chamado Sabast, aponta para os penhascos de basalto negro à frente. "Lá está. Ilha esquisita. Dizem que é feita de osso de dragão." Então o céu escurece rápido demais. Um vento que não devia existir uiva entre as velas. Nuvens cor de brasa se enrolam sobre o mastro.` },
+  praia: { nome: 'Praia — tensão e horror (frases curtas)', txt:
+    `A tempestade passa tão rápido quanto veio. O *Próspero* encalha numa enseada de areia preta. Vocês pisam em terra firme — e veem corpos na praia. Marinheiros afogados, inchados pela água. Então, um deles se mexe. Depois outro. Olhos vazios se abrem. Eles se levantam com movimentos quebrados e começam a arrastar-se na sua direção.` },
+  claustro: { nome: 'Claustro — calma, com nome próprio (Runara)', txt:
+    `Uma escadaria esculpida na rocha leva ao claustro de Dragon's Rest — um conjunto de prédios de pedra clara abraçados pela face do penhasco, com jardins de flores brancas balançando ao vento salgado. Uma mulher de cabelos cor de bronze e olhos dourados vem ao seu encontro, túnica simples, postura serena mas que carrega algo antigo. "Bem-vindos. Sou Runara. Vocês chegaram num momento difícil." Ela observa o sangue de zumbi nas suas roupas e não parece surpresa.` },
+  cavernas: { nome: 'Cavernas — descrição longa, palavras difíceis (myconids, stirges)', txt:
+    `Do lado sudoeste da ilha, fumaça tóxica sobe de fendas no chão — vapores que dizem vir da tumba vulcânica da dragão vermelha Sharruth. As Cavernas Seagrow se abrem na encosta, úmidas e fosforescentes. Lá dentro vivia uma colônia de myconids, gente-cogumelo pacífica que troca ervas raras com o claustro. Mas faz semanas que se calaram. Lá no teto, stirges — parasitas alados sedentos de sangue — guincham e batem asas, inquietos.` },
+  marcadores: { nome: 'Com marcadores — testa o saneamento', txt:
+    `O trinco está emperrado pela ferrugem do sal. *Você sente a madeira ceder um pouco sob a pressão.* Vai precisar de força bruta. [ROLL:Atletismo:FOR:12] [SUGESTOES:forçar a porta|procurar outra entrada]` }
+};
+
+// --- saneamento: o que o tts.js vai usar de verdade ---
+// Remove marcadores do protocolo e o itálico do fmtNarr. Sem isso a voz lê
+// "colchete ROLL dois pontos Atletismo" em voz alta.
+function ttsSanitize(t){
+  return (t || '')
+    .replace(/\[[^\]]*\]/g, ' ')      // marcadores completos: [ROLL:…], [SUGESTOES:…]
+    .replace(/\[[^\]]*$/, ' ')        // marcador cortado no fim (streaming)
+    .replace(/\*([^*]+)\*/g, '$1')    // itálico do fmtNarr
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// Quebra em frases pra falar uma a uma (é o que deixa a voz começar antes do
+// modelo terminar de escrever). Dois cuidados aprendidos testando:
+//   1. o resto SEM pontuação final precisa de [^.!?…]+$ — com \S+$ sobrava só
+//      a última palavra e o texto era engolido;
+//   2. pedaço menor que `min` é colado no anterior, senão diálogo entre aspas
+//      ("Lá está. Ilha esquisita.") vira três fragmentos e a voz sai picotada.
+function splitFrases(t, min){
+  min = min || 30;
+  const bruto = (t || '').match(/[^.!?…]+[.!?…]+["»']?|[^.!?…]+$/g) || [];
+  const out = [];
+  for (const f of bruto.map(s => s.trim()).filter(Boolean)){
+    if (out.length && out[out.length-1].length < min) out[out.length-1] += ' ' + f;
+    else out.push(f);
+  }
+  return out;
+}
+
+// ---------------- catálogo de vozes ----------------
+let VOZES = [], SEL = null;
+
+function ehBr(v){ return /^pt/i.test(v.lang || ''); }
+// Heurística de "voz boa": as neurais da Microsoft no Edge vêm com localService
+// = false e trazem Natural/Online no nome. As do sistema são localService = true.
+function ehNeural(v){
+  return v.localService === false || /natural|online|neural|enhanced|premium/i.test(v.name || '');
+}
+
+function carregarVozes(){
+  VOZES = window.speechSynthesis.getVoices() || [];
+  if (!VOZES.length) return false;
+  const br = VOZES.filter(ehBr);
+  if (!SEL) SEL = (br.find(ehNeural) || br[0] || VOZES[0]) || null;
+  renderVozes(); renderDiag();
+  return true;
+}
+
+function renderVozes(){
+  const el = $('#vozes');
+  const soBr = $('#soBr').checked;
+  let lista = soBr ? VOZES.filter(ehBr) : VOZES.slice();
+  if (soBr && !lista.length){
+    el.innerHTML = '<div class="voice"><div class="nm bad">Nenhuma voz em português neste aparelho. '
+                 + 'Desmarque "só português" pra ver o que existe.</div></div>';
+    return;
+  }
+  // pt-BR primeiro, neurais no topo
+  lista.sort((a,b)=> (ehBr(b)-ehBr(a)) || (ehNeural(b)-ehNeural(a)) || a.name.localeCompare(b.name));
+  el.innerHTML = lista.map(v => {
+    const sel = SEL && v.voiceURI === SEL.voiceURI;
+    const tags = [
+      ehBr(v) ? '<span class="tag br">pt</span>' : '',
+      ehNeural(v) ? '<span class="tag neural">neural/online</span>' : '<span class="tag local">local</span>'
+    ].join('');
+    return `<div class="voice ${sel?'sel':''}" data-uri="${encodeURIComponent(v.voiceURI)}">
+        <div class="nm"><b>${v.name}</b><span>${v.lang}${v.default ? ' · padrão do sistema' : ''}</span></div>
+        ${tags}
+        <button class="mini" data-play="${encodeURIComponent(v.voiceURI)}">▶</button>
+      </div>`;
+  }).join('');
+}
+
+function renderDiag(){
+  const br = VOZES.filter(ehBr);
+  const neuraisBr = br.filter(ehNeural);
+  const ua = navigator.userAgent;
+  const nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) && !/Edg\//.test(ua) ? 'Chrome'
+            : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'outro';
+  const plat = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iPod/i.test(ua) ? 'iOS'
+             : /Windows/i.test(ua) ? 'Windows' : /Mac/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : '?';
+  let veredito;
+  if (neuraisBr.length) veredito = `<span class="ok">✔ ${neuraisBr.length} voz(es) pt neural/online aqui — `
+      + `é o melhor caso: qualidade sem instalar nada. Ouça e confirme.</span>`;
+  else if (br.length) veredito = `<span class="warn">⚠ Só vozes pt locais do sistema. `
+      + `Costuma ser o caso do Chrome no Windows — é a voz "de GPS". Teste no Edge antes de concluir.</span>`;
+  else veredito = `<span class="bad">✖ Nenhuma voz em português neste aparelho.</span>`;
+  $('#diag').innerHTML = `
+    <div>Navegador: <b>${nav}</b> · Sistema: <b>${plat}</b></div>
+    <div>Vozes no total: <b>${VOZES.length}</b> · em português: <b>${br.length}</b>
+         · neurais/online em pt: <b>${neuraisBr.length}</b></div>
+    <div style="margin-top:8px">${veredito}</div>`;
+}
+
+// ---------------- fala ----------------
+let FILA = [], IDX = -1;
+
+function parar(){ window.speechSynthesis.cancel(); FILA = []; IDX = -1; pintarNow(); }
+
+function falar(voz, texto){
+  parar();
+  const limpo = ttsSanitize(texto);
+  if (!limpo) return;
+  FILA = splitFrases(limpo);
+  IDX = -1;
+  FILA.forEach((frase, i) => {
+    const u = new SpeechSynthesisUtterance(frase);
+    if (voz){ u.voice = voz; u.lang = voz.lang; }
+    u.rate  = parseFloat($('#rate').value);
+    u.pitch = parseFloat($('#pitch').value);
+    u.volume= parseFloat($('#vol').value);
+    u.onstart = () => { IDX = i; pintarNow(); };
+    u.onend   = () => { if (i === FILA.length - 1){ IDX = FILA.length; pintarNow(); } };
+    window.speechSynthesis.speak(u);
+  });
+}
+
+function pintarNow(){
+  const el = $('#now');
+  if (!FILA.length){ el.textContent = '—'; return; }
+  el.innerHTML = FILA.map((f,i) =>
+    i < IDX ? `<span class="said">${esc(f)}</span>`
+    : i === IDX ? `<span class="cur">${esc(f)}</span>`
+    : `<span>${esc(f)}</span>`).join(' ');
+}
+function esc(s){ return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+// sequência comparativa: cada voz pt-BR anuncia o próprio nome e fala 1 frase
+function ouvirTodas(){
+  parar();
+  const br = VOZES.filter(ehBr);
+  if (!br.length) return;
+  const frase = splitFrases(ttsSanitize($('#txt').value))[0] || 'Teste de voz.';
+  br.forEach(v => {
+    [`Voz ${v.name}.`, frase].forEach((t, k) => {
+      const u = new SpeechSynthesisUtterance(t);
+      u.voice = v; u.lang = v.lang;
+      u.rate = k === 0 ? 1.1 : parseFloat($('#rate').value);
+      u.pitch = parseFloat($('#pitch').value);
+      u.volume = parseFloat($('#vol').value);
+      if (k === 1) u.onstart = () => { FILA = [`[${v.name}] ${frase}`]; IDX = 0; pintarNow(); };
+      window.speechSynthesis.speak(u);
+    });
+  });
+}
+
+// ---------------- Piper (fase 2) ----------------
+async function acharPiper(){
+  const st = $('#piperSt');
+  st.textContent = 'procurando…'; st.className = 'diag';
+  try {
+    const r = await fetch('http://localhost:5190/health', { method:'GET' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json().catch(()=> ({}));
+    st.innerHTML = `<span class="ok">✔ encontrado${j.voice ? ' — voz ' + esc(j.voice) : ''}</span>`;
+  } catch (e){
+    st.innerHTML = `<span class="warn">não encontrado (esperado — o wrapper ainda não existe). `
+                 + `Erro: ${esc(e.message)}</span>`;
+  }
+}
+
+// ---------------- montagem ----------------
+function init(){
+  const sel = $('#trecho');
+  sel.innerHTML = Object.entries(TRECHOS)
+    .map(([k,v]) => `<option value="${k}">${v.nome}</option>`).join('');
+  sel.onchange = () => { $('#txt').value = TRECHOS[sel.value].txt; verLimpo(); };
+  $('#txt').value = TRECHOS.chegada.txt;
+  $('#txt').oninput = verLimpo;
+  verLimpo();
+
+  ['rate','pitch','vol'].forEach(id => {
+    const alvo = { rate:'#vRate', pitch:'#vPitch', vol:'#vVol' }[id];
+    $('#'+id).oninput = e => { $(alvo).textContent = parseFloat(e.target.value).toFixed(2); };
+  });
+
+  $('#soBr').onchange = renderVozes;
+  $('#btnPlay').onclick = () => falar(SEL, $('#txt').value);
+  $('#btnAll').onclick  = ouvirTodas;
+  $('#btnStop').onclick = parar;
+  $('#btnPiper').onclick = acharPiper;
+
+  $('#vozes').onclick = e => {
+    const b = e.target.closest('[data-play]');
+    if (b){
+      const v = VOZES.find(x => x.voiceURI === decodeURIComponent(b.dataset.play));
+      SEL = v; renderVozes(); falar(v, $('#txt').value);
+      return;
+    }
+    const row = e.target.closest('.voice[data-uri]');
+    if (row){
+      SEL = VOZES.find(x => x.voiceURI === decodeURIComponent(row.dataset.uri));
+      renderVozes();
+    }
+  };
+
+  // O catálogo de vozes chega assíncrono no Chrome — a primeira chamada quase
+  // sempre volta vazia. Escuto o evento E faço polling, porque em alguns
+  // aparelhos o voiceschanged não dispara.
+  if (!carregarVozes()){
+    window.speechSynthesis.onvoiceschanged = carregarVozes;
+    let n = 0;
+    const t = setInterval(() => { if (carregarVozes() || ++n > 20) clearInterval(t); }, 250);
+  }
+}
+
+function verLimpo(){
+  const limpo = ttsSanitize($('#txt').value);
+  const frases = splitFrases(limpo);
+  $('#limpo').innerHTML = `<b>${frases.length}</b> frase(s), ${limpo.length} caracteres:<br>`
+    + `<span style="color:var(--stone-400)">${esc(limpo)}</span>`;
+}
+
+if (!('speechSynthesis' in window)){
+  document.body.innerHTML = '<div class="wrap"><h1>Sem Web Speech API</h1>'
+    + '<p class="lead">Este navegador não expõe síntese de voz. Tente Chrome, Edge ou Safari.</p></div>';
+} else {
+  init();
+}
+</script>
+</body>
+</html>
