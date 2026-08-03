@@ -208,6 +208,18 @@ Duas lições:
 > Foi assim que se descobriu que o **3b não serve**: 56% de combate e prosa que vaza pedaços da
 > instrução ("Bastidores não permitidos aqui") dentro da narração. Voltou-se ao 7b.
 
+### Armadilha do `rooms.state`: `NOT NULL DEFAULT '{}'`
+A coluna nasce com um **objeto vazio**, não `null` — e `{}` é *truthy* em JS. Isso causou o bug de
+"criar sala e precisar dar F5 para o jogo abrir": no `refreshRoom`, a proteção que impede o Mestre de
+reler o próprio estado testava só `ROOM.state`, então disparava na transição **lobby → jogo** e
+sobrescrevia o estado recém-criado pelo `{}` do lobby. A tela de jogo abria vazia (sem ficha, sem
+narrativa, título "—") e só o F5 resolvia, porque aí `ROOM` começava indefinido.
+
+A decisão virou a função `mpKeepLocalState(atual, doBanco)`, testável: só preserva o estado local se
+o cliente **já estava** em `playing` **e** o estado local tem personagens. Ao mexer nela, lembre que
+a intenção original continua válida — durante a partida o admin não pode reler `rooms.state` do
+banco, senão um snapshot velho (ex.: `busy:true`) ressuscita e trava a mesa.
+
 ### Modo econômico: desligado por padrão no Ollama
 Ele encurta a narração para gastar menos token **pago**. No motor local o token é grátis, então
 economizar ali só entregava narrativa pobre à toa — era metade da queixa de "narrativa fraca".
