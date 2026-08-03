@@ -371,7 +371,11 @@ function tacAnimateMoves(st){
 //  toca em TODOS os clientes, 1× cada (dedupe por id). NÃO altera estado/HP.
 //  Mesmo padrão de tacAnimateMoves()/TAC_PREV_POS.
 // ════════════════════════════════════════════════════════════════════════
-const FX_NS='http://www.w3.org/2000/svg', FX_MAX=24, FX_TTL_MS=5000;
+// TTL de 14 s (era 5): o playback agora ESPERA o overlay do dado fechar, o que
+// leva a rolagem inteira + 2,4 s. Com 5 s o efeito expirava enquanto esperava e
+// o dano nunca aparecia. Quem entra atrasado ainda não revê nada: o fxSeedSeen
+// marca como visto tudo que já estava no estado ao abrir a tela.
+const FX_NS='http://www.w3.org/2000/svg', FX_MAX=24, FX_TTL_MS=14000;
 let FX_SEQ=0, FX_SEEDED=false, ROLLS_DEFAULTED=false; const FX_SEEN=new Set();
 function fxReduce(){ return (typeof window!=='undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 // ── fx2 — FX de dano: números flutuantes, tremor, dreno de HP, morte, rodada, foco ──
@@ -522,11 +526,31 @@ function fxCol(dtype){ return FX_DTYPE[dmgNorm(dtype)] || FX_DTYPE['concussão']
 function fxTok(svg,id){ try{ return svg.querySelector(`g.tac-tok[data-id="${(window.CSS&&CSS.escape)?CSS.escape(String(id)):String(id)}"]`); }catch(e){ return null; } }
 function fxSpawn(layer,markup,ms){ const g=document.createElementNS(FX_NS,'g'); g.setAttribute('class','tac-fx'); g.innerHTML=markup; layer.appendChild(g); setTimeout(()=>{ try{g.remove();}catch(e){} }, ms||1200); return g; }
 function fxRetrigger(node,cls,ms){ if(!node) return; node.classList.remove(cls); void node.getBoundingClientRect(); node.classList.add(cls); if(ms) setTimeout(()=>{ try{node.classList.remove(cls);}catch(e){} }, ms); }
+// ESPERAR O DADO SAIR DA FRENTE.
+// O overlay do dado 3D cobre o mapa e só se esconde 2,4 s DEPOIS de assentar
+// (playDiceRoll → finish). O número do dano vive 1,4 s: ele nascia e morria
+// atrás do dado, e o jogador nunca via nada. Agora o playback espera o overlay
+// fechar — assim a leitura fica na ordem certa: rola o dado, ENTÃO o dano
+// aparece no alvo. Prazo máximo de 8 s para overlay preso não engolir o efeito.
+let FX2_WAIT=null;
+function fxDiceBusy(){ const ov=$('#diceOverlay'); return !!(ov && ov.classList && !ov.classList.contains('hide')); }
+function fxWaitDice(st){
+  if(FX2_WAIT) return;
+  const limite=Date.now()+8000;
+  FX2_WAIT=setInterval(()=>{
+    if(fxDiceBusy() && Date.now()<limite) return;
+    clearInterval(FX2_WAIT); FX2_WAIT=null;
+    try{ fxPlay((ROOM && ROOM.state) || st); }catch(e){}
+  }, 120);
+}
 // PLAYBACK — roda em todos, chamado no fim de renderTactical
 function fxPlay(st){
   const svg=$('#tacticalCard svg.tac-svg'); if(!svg) return;
   fxDrawTethers(svg,st);                          // tethers de agarrão (persistentes)
   const list=(st&&st.fx)||[]; if(!list.length) return;
+  // NÃO consome os ids enquanto o dado cobre a tela — senão o dedupe os
+  // marcaria como vistos e eles nunca mais seriam desenhados.
+  if(fxDiceBusy()){ fxWaitDice(st); return; }
   const reduce=fxReduce(), now=Date.now();
   let layer=svg.querySelector('g.tac-fx-layer');
   if(!layer){ layer=document.createElementNS(FX_NS,'g'); layer.setAttribute('class','tac-fx-layer'); layer.setAttribute('pointer-events','none'); svg.appendChild(layer); }
@@ -4552,7 +4576,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260803f';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260803g';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();

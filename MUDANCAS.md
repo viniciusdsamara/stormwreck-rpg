@@ -24,6 +24,42 @@ falharam vale tanto quanto o das que deram certo — evita repetir o erro.
 
 ---
 
+## 2026-08-03 — O dado tapava o dano
+
+**O que mudou.** Os efeitos de combate agora ESPERAM o overlay do dado 3D sair da
+frente antes de tocar.
+
+**Por quê.** O usuário relatou que não via nada do combate imersivo. Não era bug
+de desenho: o `playDiceRoll` mantém o overlay do dado sobre o mapa e só o esconde
+**2,4 s depois** de assentar — e o número do dano vive 1,4 s. Ele nascia e morria
+atrás do dado. Tudo funcionava e ninguém podia ver.
+
+**Como.** `fxPlay` verifica `fxDiceBusy()` (overlay sem a classe `hide`) e, se o
+dado está na frente, **retorna sem consumir os ids** — detalhe crítico, porque o
+dedupe `FX_SEEN` marca como visto ANTES de desenhar, e consumir ali mataria o
+efeito para sempre. Um poller de 120 ms (`fxWaitDice`) refaz o playback quando o
+overlay fecha, com prazo máximo de 8 s para overlay preso não engolir o efeito.
+
+**Efeito colateral necessário:** `FX_TTL_MS` de 5 s → **14 s**. Com 5 s o evento
+expirava enquanto esperava o dado e o dano nunca aparecia. Quem entra atrasado
+continua não revendo nada, porque o `fxSeedSeen` marca como visto tudo que já
+estava no estado ao abrir a tela.
+
+**Verificado** (modo teste, sequência cronometrada): dado girando → 0 números;
+dano aplicado com o dado ainda cobrindo → 0 números (segurados, não consumidos);
+dado assentando → 0; dado sai da frente → **1 número "6" no alvo**. Combate
+simulado completo depois disso: rodada 2, arena com 9 nós, poller sem vazar,
+zero erros de console.
+
+**Descoberta à parte, que explicava o "nada mudou":** as 4 últimas salas do
+usuário estavam todas na cena `chegada`, que **não tem encontro** — nunca houve
+combate, logo nunca houve mapa tático. Todo o trabalho de combate só existe
+dentro dele. A primeira luta da campanha é na cena `praia`.
+
+**Arquivos:** `mp.js`.
+
+---
+
 ## 2026-08-03 — Combate imersivo: números de dano, arena viva e foco de turno
 
 **O que mudou.** O combate ganhou leitura visual: número flutuante em cada dano
