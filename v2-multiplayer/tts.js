@@ -20,6 +20,7 @@ const TTS = (() => {
   const LS_ENGINE = 'ttsEngine';    // 'auto' | 'navegador' | 'piper' | 'off'
   const LS_VOICE  = 'ttsVoice';     // voiceURI do Web Speech
   const LS_RATE   = 'ttsRate';
+  const LS_VOZ_NARR = 'ttsVozNarrador';   // voz do narrador (as dos personagens saem dela)
   const LS_URL    = 'ttsPiperUrl';  // override local (a máquina do Mestre usa localhost)
 
   const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch(e){ return d; } };
@@ -139,12 +140,104 @@ const TTS = (() => {
     return { prontas, usados: fins.length ? fins[fins.length-1] : 0 };
   }
 
+  // ---------------- elenco: quem fala com qual voz ----------------
+  // Atribuição por ASPAS, não por marcador novo no prompt. Medido neste projeto:
+  // marcador novo não é seguido de forma confiável ([COMBAT_START] deu 0/9 no
+  // modelo local e 7/9 no Haiku). Aspas já estão no texto e não custam nada ao
+  // modelo. O preço é errar em diálogo ambíguo — e aí cai na voz do narrador,
+  // que é o comportamento de hoje.
+  let ELENCO = [];          // nomes conhecidos (NPCs da cena + personagens)
+  let VOZES_PIPER = [];     // catálogo do servidor (/health)
+  let ULTIMO_NOME = null;   // quem falou por último, p/ "Fulano range os dentes. «...»"
+  let CLIMA = 'normal';
+
+  function setElenco(nomes){ ELENCO = (nomes || []).filter(n => n && n.length > 2); ULTIMO_NOME = null; }
+  function setVozesPiper(l){ VOZES_PIPER = Array.isArray(l) ? l : []; }
+  function setClima(c){ CLIMA = PROSODIA[c] ? c : 'normal'; }
+  function clima(){ return CLIMA; }
+  function vozesPiper(){ return VOZES_PIPER.slice(); }
+  function vozNarrador(){ return get(LS_VOZ_NARR, ''); }        // '' = a padrão do servidor
+  function setVozNarrador(v){ set(LS_VOZ_NARR, v || ''); }
+
+  // Piper não tem emoção; tem ritmo, variação e pausa. É o teto do que dá.
+  const PROSODIA = {
+    normal:  { ls: 1.00, nw: 0.90, ss: 0.25 },
+    combate: { ls: 0.88, nw: 0.95, ss: 0.10 },   // mais seco e rápido
+    solene:  { ls: 1.12, nw: 0.75, ss: 0.40 }    // mais lento e grave
+  };
+
+  // Voz do personagem. Usa a POSIÇÃO dele no elenco, não o hash do nome: com só
+  // 3 vozes fora a do narrador, o hash colide muito — medido, Sabast e Korr
+  // caíam na mesma voz, e dois personagens idênticos na mesma cena derrotam o
+  // propósito. Por posição, quem está na cena junto sai sempre diferente
+  // enquanto houver voz sobrando. Fora do elenco, cai no hash.
+  function vozDe(nome){
+    const narr = vozNarrador();
+    const pool = VOZES_PIPER.filter(v => v !== narr);
+    if (!nome || !pool.length) return narr;
+    const i = ELENCO.indexOf(nome);
+    if (i >= 0) return pool[i % pool.length];
+    let h = 0;
+    for (let k = 0; k < nome.length; k++) h = (h * 31 + nome.charCodeAt(k)) >>> 0;
+    return pool[h % pool.length];
+  }
+
+  const ASPAS_ABRE = '"“«‘';
+  const ASPAS_FECHA = '"”»’';
+  const RE_TRECHO = new RegExp(`[${ASPAS_ABRE}]([^${ASPAS_FECHA}]+)[${ASPAS_FECHA}]`, 'g');
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  function nomeNaFrase(f){
+    for (const n of ELENCO){
+      try { if (new RegExp(`\\b${escRe(n)}\\b`, 'i').test(f)) return n; } catch(e){}
+    }
+    return null;
+  }
+
+  // Quebra a frase em narração (fora das aspas) e fala (dentro), cada uma com
+  // sua voz. Pedaço muito curto não vira áudio próprio — viraria uma requisição
+  // por sílaba e a emenda ficaria picotada.
+  const MIN_TRECHO = 12;
+  function trechosComVoz(frase){
+    const achado = nomeNaFrase(frase);
+    if (achado) ULTIMO_NOME = achado;
+    const narr = vozNarrador();
+
+    const partes = [];
+    let i = 0, m;
+    RE_TRECHO.lastIndex = 0;
+    while ((m = RE_TRECHO.exec(frase))){
+      const antes = frase.slice(i, m.index).trim();
+      if (antes) partes.push({ txt: antes, fala: false });
+      const dentro = m[1].trim();
+      if (dentro) partes.push({ txt: dentro, fala: true });
+      i = RE_TRECHO.lastIndex;
+    }
+    const resto = frase.slice(i).trim();
+    if (resto) partes.push({ txt: resto, fala: false });
+
+    const temFala = partes.some(p => p.fala);
+    // Sem aspas, ou com algum pedaço curto demais pra virar áudio próprio:
+    // vai tudo numa voz só. E aí a voz é a do NARRADOR, a menos que a frase
+    // seja majoritariamente fala — senão um "«Fujam!»" no meio faz a narração
+    // inteira sair na voz do personagem, que foi o que aconteceu no teste.
+    if (!temFala || partes.some(p => p.txt.length < MIN_TRECHO)){
+      const nFala = partes.filter(p => p.fala).reduce((s,p) => s + p.txt.length, 0);
+      const predomina = temFala && nFala >= 0.6 * frase.length;
+      const quem = predomina ? (achado || ULTIMO_NOME) : null;
+      return [{ txt: frase, voz: quem ? vozDe(quem) : narr }];
+    }
+    const quem = achado || ULTIMO_NOME;
+    return partes.map(p => ({ txt: p.txt, voz: (p.fala && quem) ? vozDe(quem) : narr }));
+  }
+
   // ---------------- fila de reprodução ----------------
   let FILA = [], tocando = false, audioAtual = null, seq = 0;
 
   function enfileirar(frase){
     if (!frase) return;
-    FILA.push({ texto: frase, seq });
+    const pros = PROSODIA[CLIMA] || PROSODIA.normal;
+    for (const t of trechosComVoz(frase)) FILA.push({ texto: t.txt, voz: t.voz, pros, seq });
     if (!tocando) proxima();
   }
 
@@ -154,18 +247,23 @@ const TTS = (() => {
     if (item.seq !== seq){ return proxima(); }        // narração antiga: descarta
     tocando = true;
     const m = motor();
-    if (m === 'piper')          tocarPiper(item.texto);
+    if (m === 'piper')          tocarPiper(item);
     else if (m === 'navegador') tocarNavegador(item.texto);
     else { tocando = false; FILA = []; }
   }
 
-  function urlDaFala(texto){
+  function urlDaFala(item){
     const p = partes(); if (!p) return null;
-    return `${p.base}/speak?k=${encodeURIComponent(p.token)}&text=${encodeURIComponent(texto)}`;
+    const pr = item.pros || PROSODIA.normal;
+    let u = `${p.base}/speak?k=${encodeURIComponent(p.token)}&text=${encodeURIComponent(item.texto)}`
+          + `&ls=${pr.ls}&nw=${pr.nw}&ss=${pr.ss}`;
+    if (item.voz) u += `&v=${encodeURIComponent(item.voz)}`;   // vazia = padrão do servidor
+    return u;
   }
 
-  function tocarPiper(texto){
-    const url = urlDaFala(texto);
+  function tocarPiper(item){
+    const texto = item.texto;
+    const url = urlDaFala(item);
     if (!url) return degradar(texto);
     const a = new Audio(url);
     a.preload = 'auto';
@@ -183,7 +281,7 @@ const TTS = (() => {
     // Pré-carrega a próxima enquanto esta toca — o Piper sintetiza em paralelo
     // e a emenda entre frases fica sem buraco.
     if (FILA.length && FILA[0].seq === seq){
-      const u2 = urlDaFala(FILA[0].texto);
+      const u2 = urlDaFala(FILA[0]);
       if (u2){ const pre = new Audio(); pre.preload = 'auto'; pre.src = u2; }
     }
     const pr = a.play();
@@ -325,7 +423,10 @@ const TTS = (() => {
     rate, setRate, vozNav, setVozNav, vozesNavegador,
     setEnderecoSala, enderecoSala, urlLocal, setUrlLocal, endereco,
     comecar, alimentar, falar, finalizar, falarAgora, parar, destravar, saude,
-    sanitize, limpar, cortar, temWebSpeech, MIN_FRASE
+    sanitize, limpar, cortar, temWebSpeech, MIN_FRASE,
+    // elenco / vozes por personagem / prosódia
+    setElenco, setVozesPiper, vozesPiper, setClima, clima,
+    vozNarrador, setVozNarrador, vozDe, trechosComVoz, PROSODIA
   };
 })();
 

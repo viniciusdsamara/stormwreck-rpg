@@ -73,12 +73,40 @@ function temFfmpeg(){
 const FFMPEG = temFfmpeg();
 const FMT = FFMPEG ? { ext:'mp3', mime:'audio/mpeg' } : { ext:'wav', mime:'audio/wav' };
 
+// ---------------- catálogo de vozes ----------------
+// Cada .onnx em vozes/ é uma voz. O cliente pede uma pelo NOME CURTO
+// ("pt_BR-cadu-medium"); o nome é conferido contra esta lista e nunca vira
+// caminho direto — senão `?v=../../algo` viraria leitura de arquivo arbitrário.
+const DIR_VOZES = path.join(__dirname, 'vozes');
+function catalogoVozes(){
+  try {
+    return fs.readdirSync(DIR_VOZES)
+      .filter(f => f.endsWith('.onnx'))
+      .map(f => f.replace(/\.onnx$/, ''))
+      .filter(n => fs.existsSync(path.join(DIR_VOZES, n + '.onnx.json')))   // sem o .json o Piper não roda
+      .sort();
+  } catch(e){ return []; }
+}
+const VOZES = catalogoVozes();
+const VOZ_PADRAO = path.basename(CFG.voice).replace(/\.onnx$/, '');
+
+function caminhoDaVoz(nome){
+  if (!nome || !VOZES.includes(nome)) return CFG.voice;    // desconhecida → a padrão
+  return path.join(DIR_VOZES, nome + '.onnx');
+}
+// Prosódia: o Piper não tem emoção, só estes três botões. Faixas limitadas de
+// propósito — fora delas a voz vira caricatura ou fica ininteligível.
+const noIntervalo = (v, min, max, padrao) => {
+  const n = parseFloat(v);
+  return isFinite(n) ? Math.min(max, Math.max(min, n)) : padrao;
+};
+
 // ---------------- cache em disco ----------------
-// Chave = hash do texto + voz + velocidade. Três jogadores pedindo a mesma
+// Chave = hash do texto + voz + prosódia. Três jogadores pedindo a mesma
 // narração = uma síntese só. É isso que faz a mesa inteira caber numa CPU.
 try { fs.mkdirSync(CFG.cache, { recursive: true }); } catch(e){}
-const chave = txt => crypto.createHash('sha1')
-  .update(`${CFG.voice}|${CFG.length}|${FMT.ext}|${txt}`).digest('hex');
+const chave = (txt, o) => crypto.createHash('sha1')
+  .update(`${o.voz}|${o.ls}|${o.nw}|${o.ss}|${FMT.ext}|${txt}`).digest('hex');
 const arquivoDe = k => path.join(CFG.cache, k + '.' + FMT.ext);
 
 // Requisições iguais chegando juntas (os 3 aparelhos ao mesmo tempo) esperam
@@ -124,8 +152,9 @@ function rodar(cmd, args, entrada){
   });
 }
 
-async function sintetizar(texto){
-  const k = chave(texto);
+async function sintetizar(texto, opts){
+  const o = opts || { voz: VOZ_PADRAO, ls: CFG.length, nw: 0.8, ss: 0.2 };
+  const k = chave(texto, o);
   const destino = arquivoDe(k);
   if (fs.existsSync(destino)) return { destino, cache: true };
   if (emVoo.has(k)) { await emVoo.get(k); return { destino, cache: true }; }
@@ -133,7 +162,10 @@ async function sintetizar(texto){
   const tarefa = (async () => {
     const tmpWav = path.join(os.tmpdir(), `piper-${k}.wav`);
     if (CFG.mock) sintetizarMock(texto, tmpWav);
-    else await rodar(CFG.bin, ['--model', CFG.voice, '--length_scale', String(CFG.length),
+    else await rodar(CFG.bin, ['--model', caminhoDaVoz(o.voz),
+                               '--length_scale', String(o.ls),
+                               '--noise_w', String(o.nw),
+                               '--sentence_silence', String(o.ss),
                                '--output_file', tmpWav], texto);
     if (FMT.ext === 'mp3'){
       await rodar('ffmpeg', ['-y','-loglevel','error','-i', tmpWav, '-b:a','64k','-ac','1', destino]);
@@ -214,7 +246,8 @@ const srv = http.createServer(async (req, res) => {
     return json(res, 200, {
       ok: true,
       engine: CFG.mock ? 'mock' : 'piper',
-      voice: path.basename(CFG.voice).replace(/\.onnx$/, ''),
+      voice: VOZ_PADRAO,
+      voices: VOZES,             // o cliente monta o elenco a partir daqui
       format: FMT.ext,
       ffmpeg: FFMPEG,
       // o cliente checa isto pra avisar "token errado" em vez de "servidor mudo"
@@ -235,10 +268,21 @@ const srv = http.createServer(async (req, res) => {
     if (!texto) return json(res, 400, { error:'sem texto' });
     if (texto.length > CFG.maxChars) return json(res, 413, { error:`texto acima de ${CFG.maxChars} caracteres` });
 
+    // voz e prosódia por fala: é o que dá timbre próprio a cada personagem e
+    // ritmo diferente entre combate e cena solene.
+    const o = {
+      voz: u.searchParams.get('v') || VOZ_PADRAO,
+      ls:  noIntervalo(u.searchParams.get('ls'), 0.7, 1.4, CFG.length),
+      nw:  noIntervalo(u.searchParams.get('nw'), 0.3, 1.2, 0.8),
+      ss:  noIntervalo(u.searchParams.get('ss'), 0.0, 0.8, 0.2)
+    };
+
     try {
       const t0 = Date.now();
-      const { destino, cache } = await sintetizar(texto);
-      if (!cache) log(`síntese ${Date.now()-t0}ms · ${texto.length} chars · ${texto.slice(0,48)}…`);
+      const { destino, cache } = await sintetizar(texto, o);
+      // loga a voz RESOLVIDA (nome inválido cai na padrão) — senão o log mente
+      const vozUsada = VOZES.includes(o.voz) ? o.voz : `${VOZ_PADRAO} (pediram "${o.voz}")`;
+      if (!cache) log(`síntese ${Date.now()-t0}ms · ${vozUsada} · ${texto.length} chars · ${texto.slice(0,40)}…`);
       return servirArquivo(req, res, destino, FMT.mime);
     } catch (e){
       log('ERRO ' + e.message);

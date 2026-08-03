@@ -24,6 +24,60 @@ falharam vale tanto quanto o das que deram certo — evita repetir o erro.
 
 ---
 
+## 2026-08-03 — Vozes por personagem e prosódia por contexto
+
+**O que mudou.** Cada personagem fala com a própria voz, e o ritmo muda entre
+combate e cena normal.
+
+**Por quê.** Pedido do usuário: "quero vozes para os outros personagens" e "um
+pouco mais de emoção".
+
+**Sobre "emoção": não dá, e é bom deixar registrado pra ninguém tentar de novo.**
+O Piper é TTS rápido e *plano* — não tem tag de emoção nem controle de sentimento.
+Só existem três botões: `length_scale` (ritmo), `noise_w` (variação) e
+`sentence_silence` (pausa). Foram gerados áudios de comparação e o usuário ouviu:
+melhora, tira parte do robótico, mas **não é atuação**. Emoção de verdade exigiria
+outra classe de modelo (XTTS, F5-TTS), pesada demais pra esta máquina, ainda mais
+com o Ollama disputando. O que entrou foram três presets: `normal`, `combate`
+(mais seco e rápido) e `solene` (mais lento e grave).
+
+**Atribuição de voz: por ASPAS, não por marcador novo.** A alternativa era pedir
+`[VOZ:Fulano]` ao modelo, e já está medido neste diário que marcador novo não é
+seguido de forma confiável. As aspas já estão no texto e não custam nada ao
+modelo. O `tts.js` quebra a frase em narração (fora das aspas) e fala (dentro), e
+descobre o dono da fala procurando um nome do elenco — que o `mp.js` monta a
+partir dos NPCs da cena e dos personagens.
+
+**Dois defeitos achados no próprio teste, antes de ir pro ar:**
+- **Colisão de vozes.** A primeira versão escolhia a voz por hash do nome; com só
+  3 vozes fora a do narrador, `Sabast` e `Korr` caíam na mesma. Passou a usar a
+  **posição no elenco** — quem está na mesma cena sai sempre diferente enquanto
+  houver voz sobrando.
+- **Narração roubada.** Em *"O vento uiva. «Fujam!» A areia se abre"*, o trecho
+  curto bloqueava a divisão e a frase INTEIRA saía na voz do personagem. Agora,
+  quando não dá pra dividir, só usa a voz do personagem se a fala for a maior
+  parte da frase (≥60%); senão é do narrador.
+
+**Servidor.** `/speak` passou a aceitar `v` (voz), `ls`, `nw` e `ss`; `/health`
+publica o catálogo. O nome da voz é conferido contra a lista de `.onnx` presentes
+e **nunca vira caminho direto** — testado com 8 casos, incluindo `../../` e
+caminho absoluto: tudo cai na voz padrão. A chave do cache inclui voz e prosódia.
+
+**Vozes instaladas:** as quatro pt-BR do catálogo oficial — `faber` (narrador
+padrão), `cadu`, `jeff` e `edresson`.
+
+**Pendente / a saber.**
+- **A detecção de ffmpeg depende do PATH de quem inicia o servidor.** Subindo por
+  um shell sem ffmpeg no PATH, ele serve WAV silenciosamente (5× mais pesado).
+  Pelo `iniciar-mesa.bat` normal ele acha. Vale um aviso mais gritante no log.
+- A heurística de aspas **erra em diálogo ambíguo** — quando não acha nome, cai no
+  último que apareceu, e na dúvida no narrador. Não foi medida em jogo real.
+- Falta ouvir em partida de verdade com vários NPCs falando.
+
+**Arquivos:** `tts.js`, `piper-server.js`, `mp.js`, `index.html`.
+
+---
+
 ## 2026-08-03 — O Piper saiu do papel: instalado, ouvido e medido
 
 **O que mudou.** Nenhuma linha de código da voz. O que mudou é que ela **existe de

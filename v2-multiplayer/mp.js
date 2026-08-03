@@ -2264,6 +2264,8 @@ async function ttsTestarServidor(){
   const h = await TTS.saude(url);
   if (!h.ok){ nota.innerHTML = `❌ ${escapeHtml(h.error)}`; return; }
   TTS.setUrlLocal(url);                 // guarda para esta máquina
+  TTS.setVozesPiper(h.voices || []);    // catálogo → vozes dos personagens
+  ttsRenderVozes();
   nota.innerHTML = `✅ Conectado — motor ${escapeHtml(h.engine)}, voz ${escapeHtml(h.voice||'?')}, `
                  + `áudio ${escapeHtml(h.format||'?')}.`
                  + (h.engine === 'mock' ? '<br>⚠ Modo simulado: vai sair um bipe, não uma voz.' : '')
@@ -2275,6 +2277,39 @@ async function ttsTestarServidor(){
 
 // Publica o endereço no rooms.state. É isto que faz o celular de cada jogador
 // receber a voz sem ninguém configurar nada do lado deles.
+// Mostra o catálogo do servidor e deixa escolher a voz do narrador. As vozes dos
+// personagens saem das restantes, por hash do nome — mesmo NPC, mesma voz sempre.
+function ttsRenderVozes(){
+  const campo = $('#ttsNarrField'), sel = $('#ttsNarrVoice'), nota = $('#ttsCastNote');
+  if (!campo) return;
+  const vozes = TTS.vozesPiper();
+  campo.style.display = vozes.length > 1 ? '' : 'none';
+  if (!vozes.length){ nota.textContent = ''; return; }
+  const atual = TTS.vozNarrador() || vozes[0];
+  sel.innerHTML = vozes.map(v => `<option value="${escapeHtml(v)}"${v===atual?' selected':''}>${escapeHtml(v.replace(/^pt_BR-/,''))}</option>`).join('');
+  sel.onchange = () => { TTS.setVozNarrador(sel.value); ttsRenderVozes(); };
+  const st = (ROOM && ROOM.state) || {};
+  const sc = (typeof CAMPAIGN !== 'undefined' && CAMPAIGN.scenes[st.sceneId]) || {};
+  const elenco = Object.keys(sc.npcs || {}).map(n => n.split(/[,(—-]/)[0].trim()).slice(0, 4);
+  nota.innerHTML = elenco.length
+    ? 'Nesta cena: ' + elenco.map(n => `<b>${escapeHtml(n)}</b> → ${escapeHtml((TTS.vozDe(n)||atual).replace(/^pt_BR-/,''))}`).join(' · ')
+    : 'Sem NPCs nomeados nesta cena — tudo na voz do narrador.';
+}
+
+// Diz ao tts.js QUEM existe na cena e QUAL é o clima. Sem isto ele não tem como
+// atribuir uma fala entre aspas a um personagem — e tudo sai na voz do narrador.
+function ttsAtualizarElenco(st){
+  const sc = (typeof CAMPAIGN !== 'undefined' && CAMPAIGN.scenes[st.sceneId]) || {};
+  const nomes = [];
+  // NPCs primeiro: são os que mais falam, e nome de NPC é mais distintivo
+  if (sc.npcs) nomes.push(...Object.keys(sc.npcs));
+  (st.characters || []).forEach(c => { if (c && c.name) nomes.push(c.name); });
+  // primeiro nome próprio de cada um ("Runara, a dragão de bronze" → "Runara")
+  const curtos = nomes.map(n => String(n).split(/[,(—-]/)[0].trim()).filter(Boolean);
+  TTS.setElenco(Array.from(new Set(curtos)));
+  TTS.setClima(mpCombatActive(st) ? 'combate' : 'normal');
+}
+
 async function ttsCompartilharServidor(){
   if (!amIAdmin()) return;
   const nota = $('#ttsServerNote');
@@ -2931,7 +2966,10 @@ function renderGame(){
   const st = ROOM.state || {};
   // endereço do servidor de voz publicado pelo Mestre: chega junto com o estado,
   // então nenhum jogador precisa configurar nada no próprio aparelho
-  if (typeof TTS !== 'undefined') TTS.setEnderecoSala(st.voiceUrl || '');
+  if (typeof TTS !== 'undefined'){
+    TTS.setEnderecoSala(st.voiceUrl || '');
+    ttsAtualizarElenco(st);
+  }
   applyCombatLayout(st);   // reflui o layout quando entra/sai de combate
   if (revealedCount < 0) revealedCount = (st.history||[]).length;   // não anima o histórico já existente
   if (st.busy) localBusy = false;                                   // a engine assumiu: solta o lock otimista
@@ -4347,7 +4385,7 @@ function injectTestPanel(){
   el.querySelector('#tpToggle').onclick = () => { const b = document.getElementById('tpBody'); b.style.display = b.style.display==='none' ? '' : 'none'; };
 }
 
-const BUILD = '20260803c';   // carimbo de versão — confira no console (F12) se está no código novo
+const BUILD = '20260803d';   // carimbo de versão — confira no console (F12) se está no código novo
 try { console.log('%cStormwreck build ' + BUILD, 'color:#e8843c;font-weight:bold'); } catch(e){}
 if (new URLSearchParams(location.search).get('teste') === '1') initTestMode();
 else initAuth();
