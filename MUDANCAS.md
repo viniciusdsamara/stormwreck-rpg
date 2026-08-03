@@ -24,6 +24,40 @@ falharam vale tanto quanto o das que deram certo — evita repetir o erro.
 
 ---
 
+## 2026-08-03 — Asterisco lido em voz alta e as vozes que não mudavam
+
+**O que mudou.** Dois defeitos reportados em jogo, na primeira vez que a voz rodou
+de verdade com personagens.
+
+**1. Ele lia "asterisco".** A limpeza só desfazia `*itálico*`. Diante do
+`**negrito**` que o modelo emite, sobrava um par — e o Piper lia. A lógica antiga
+de contar pares existia para o contador do streaming não desalinhar; foi trocada
+por **remover todo asterisco, sem olhar par**, que é mais simples e igualmente
+seguro: remover um conjunto FIXO de caracteres preserva prefixos, que é a única
+propriedade de que o contador precisa. Verificado nos 63 cortes de uma narração.
+
+**2. A voz não mudava nos personagens.** Três causas empilhadas:
+- **`saude()` não devolvia `voices`.** O `mp.js` fazia `setVozesPiper(h.voices)`
+  com `h.voices` sempre `undefined` — catálogo vazio, todo mundo na voz do
+  narrador. O sintoma não apontava pra lugar nenhum.
+- **O catálogo só era buscado se o Mestre clicasse em "Testar conexão"**, e os
+  outros jogadores nunca clicam nisso. Agora o `tts.js` busca sozinho, uma vez
+  por endereço, no `comecar()`.
+- **Sem preferência salva, a voz padrão do servidor ficava no sorteio** dos
+  personagens — e um deles saía idêntico ao narrador (Korr caiu em `faber`).
+  Entrou `vozNarradorEfetiva()`: sem preferência, vale a padrão do `/health`, e
+  ela sai do sorteio.
+
+**Também corrigido:** `setElenco()` zerava a memória de "quem falou por último" a
+cada chamada — e o `mp.js` chama a cada `renderGame`. Agora só zera quando o
+elenco muda de fato, senão um «Sim.» solto perdia o dono.
+
+**Pendente.** Continua sem teste em partida real com vários NPCs conversando.
+
+**Arquivos:** `tts.js`.
+
+---
+
 ## 2026-08-03 — Vozes por personagem e prosódia por contexto
 
 **O que mudou.** Cada personagem fala com a própria voz, e o ritmo muda entre

@@ -90,11 +90,12 @@ const TTS = (() => {
     let s = (t || '').replace(/\[[^\]]*\]/g, ' ');       // marcador completo
     if (final) s = s.replace(/\[[^\]]*$/, ' ');          // marcador truncado no fim
     else { const i = s.indexOf('['); if (i >= 0) s = s.slice(0, i); }
-    if (((s.match(/\*/g) || []).length % 2) === 1){      // asterisco órfão
-      const j = s.lastIndexOf('*');
-      s = final ? s.slice(0, j) + s.slice(j + 1) : s.slice(0, j);
-    }
-    return s.replace(/\*([^*]+)\*/g, '$1');              // itálico já fechado
+    // Todo asterisco fora, sem olhar par. A versão antiga só desfazia *itálico*
+    // e, diante do **negrito** que o modelo emite, sobrava um par — que era LIDO
+    // EM VOZ ALTA ("asterisco uiva asterisco"). Tirar todos é mais simples e
+    // igualmente seguro para o contador do streaming: remover um conjunto FIXO
+    // de caracteres preserva prefixos, que é a única propriedade exigida aqui.
+    return s.replace(/\*/g, '');
   }
   // versão de uso avulso (painel, testes): limpa e arruma os espaços
   function sanitize(t){ return limpar(t, true).replace(/\s+/g, ' ').trim(); }
@@ -150,9 +151,38 @@ const TTS = (() => {
   let VOZES_PIPER = [];     // catálogo do servidor (/health)
   let ULTIMO_NOME = null;   // quem falou por último, p/ "Fulano range os dentes. «...»"
   let CLIMA = 'normal';
+  let VOZ_SERVIDOR = '';    // voz padrão anunciada pelo /health do servidor
 
-  function setElenco(nomes){ ELENCO = (nomes || []).filter(n => n && n.length > 2); ULTIMO_NOME = null; }
-  function setVozesPiper(l){ VOZES_PIPER = Array.isArray(l) ? l : []; }
+  // Só zera a memória de "quem falou por último" quando o elenco MUDA de fato.
+  // O mp.js chama isto a cada renderGame — zerar sempre apagaria o contexto que
+  // faz «Sim.» solto continuar na voz de quem estava falando.
+  function setElenco(nomes){
+    const novo = (nomes || []).filter(n => n && n.length > 2);
+    if (novo.join('|') === ELENCO.join('|')) return;
+    ELENCO = novo; ULTIMO_NOME = null;
+  }
+  function setVozesPiper(l, padraoServidor){
+    VOZES_PIPER = Array.isArray(l) ? l : [];
+    if (padraoServidor) VOZ_SERVIDOR = padraoServidor;
+  }
+  // Qual voz é, de fato, a do narrador. Sem preferência salva vale a padrão do
+  // servidor — senão ela fica NO SORTEIO dos personagens e um deles acaba
+  // falando exatamente igual ao narrador (aconteceu: Korr saiu em faber).
+  function vozNarradorEfetiva(){ return vozNarrador() || VOZ_SERVIDOR || ''; }
+
+  // Busca o catálogo sozinho, uma vez por endereço. Antes dependia do Mestre
+  // clicar em "Testar conexão" — e os OUTROS jogadores nunca clicam nisso, então
+  // para eles o elenco inteiro saía na voz do narrador.
+  let catalogoDe = null;
+  function garantirCatalogo(){
+    const p = partes();
+    if (!p || catalogoDe === p.base) return;
+    catalogoDe = p.base;
+    fetch(p.base + '/health')
+      .then(r => r.ok ? r.json() : null)
+      .then(j => { if (j && j.voices) setVozesPiper(j.voices, j.voice); })
+      .catch(() => { catalogoDe = null; });   // deu ruim: tenta de novo na próxima
+  }
   function setClima(c){ CLIMA = PROSODIA[c] ? c : 'normal'; }
   function clima(){ return CLIMA; }
   function vozesPiper(){ return VOZES_PIPER.slice(); }
@@ -172,7 +202,7 @@ const TTS = (() => {
   // propósito. Por posição, quem está na cena junto sai sempre diferente
   // enquanto houver voz sobrando. Fora do elenco, cai no hash.
   function vozDe(nome){
-    const narr = vozNarrador();
+    const narr = vozNarradorEfetiva();
     const pool = VOZES_PIPER.filter(v => v !== narr);
     if (!nome || !pool.length) return narr;
     const i = ELENCO.indexOf(nome);
@@ -201,7 +231,7 @@ const TTS = (() => {
   function trechosComVoz(frase){
     const achado = nomeNaFrase(frase);
     if (achado) ULTIMO_NOME = achado;
-    const narr = vozNarrador();
+    const narr = vozNarradorEfetiva();
 
     const partes = [];
     let i = 0, m;
@@ -321,6 +351,7 @@ const TTS = (() => {
   // Nova narração começando: invalida o que ainda estava na fila da anterior.
   function comecar(){
     seq++; FILA = []; consumidos = 0; ultimoAcumulado = '';
+    garantirCatalogo();          // sem catálogo, todo personagem sai na voz do narrador
     pararAudio();
   }
 
@@ -407,7 +438,10 @@ const TTS = (() => {
       const t = await fetch(`${base}/speak?k=${encodeURIComponent(token)}&text=teste`);
       if (t.status === 403) return { ok:false, error:'token inválido (falta o ?k=… na URL?)' };
       if (!t.ok) return { ok:false, error:`síntese HTTP ${t.status}` };
-      return { ok:true, engine:j.engine, voice:j.voice, format:j.format };
+      // `voices` é o catálogo — sem ele o elenco inteiro sai na voz do narrador.
+      // Já foi esquecido aqui uma vez e o sintoma foi "a voz não muda".
+      setVozesPiper(j.voices || [], j.voice);
+      return { ok:true, engine:j.engine, voice:j.voice, format:j.format, voices:j.voices || [] };
     } catch(e){
       return { ok:false, error:`não respondeu (${e.message})` };
     }
@@ -426,7 +460,7 @@ const TTS = (() => {
     sanitize, limpar, cortar, temWebSpeech, MIN_FRASE,
     // elenco / vozes por personagem / prosódia
     setElenco, setVozesPiper, vozesPiper, setClima, clima,
-    vozNarrador, setVozNarrador, vozDe, trechosComVoz, PROSODIA
+    vozNarrador, setVozNarrador, vozNarradorEfetiva, vozDe, trechosComVoz, PROSODIA
   };
 })();
 
