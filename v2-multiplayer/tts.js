@@ -217,11 +217,12 @@ const TTS = (() => {
   }
 
   // ---------------- API ----------------
-  let consumidos = 0;   // chars da narração atual já enfileirados
+  let consumidos = 0;        // chars da narração atual já enfileirados
+  let ultimoAcumulado = '';  // último texto recebido por alimentar()
 
   // Nova narração começando: invalida o que ainda estava na fila da anterior.
   function comecar(){
-    seq++; FILA = []; consumidos = 0;
+    seq++; FILA = []; consumidos = 0; ultimoAcumulado = '';
     pararAudio();
   }
 
@@ -229,7 +230,8 @@ const TTS = (() => {
   // fecharam. É isto que faz a voz começar antes de o modelo terminar.
   function alimentar(textoAcumulado){
     if (motor() === 'off') return;
-    const s = limpar(textoAcumulado || '', false);
+    ultimoAcumulado = textoAcumulado || '';
+    const s = limpar(ultimoAcumulado, false);
     if (s.length < consumidos) consumidos = 0;     // texto encolheu: recomeça
     const resto = s.slice(consumidos);
     if (!resto) return;
@@ -251,6 +253,21 @@ const TTS = (() => {
     if (!prontas.length) return;
     consumidos += usados;
     prontas.forEach(enfileirar);
+  }
+
+  // Fecha a narração que veio por streaming, usando o ÚLTIMO texto alimentado.
+  //
+  // Existe em vez de simplesmente chamar falar(respostaFinal) porque a resposta
+  // final não é idêntica ao que foi transmitido: o mpFixCombatStart reescreve o
+  // texto (tira [ROLL:ataque], acrescenta [COMBAT_START:…] e colapsa espaços).
+  // Se essa diferença cair ANTES do ponto já falado, o contador desalinha e a
+  // narração se repete — o mesmo bug que o `*` de itálico causava.
+  // O `reserva` cobre o caminho da NUVEM: a Anthropic ignora o onToken, então
+  // nada foi alimentado e a fala inteira chega de uma vez só no fim.
+  function finalizar(reserva){
+    if (motor() === 'off') return;
+    if (ultimoAcumulado) falar(ultimoAcumulado);
+    else if (reserva){ comecar(); falar(reserva); }
   }
 
   // Fala avulsa, fora do fluxo da narração (teste do painel, por exemplo).
@@ -307,7 +324,7 @@ const TTS = (() => {
     ligado, setLigado, motorPref, setMotorPref, motor,
     rate, setRate, vozNav, setVozNav, vozesNavegador,
     setEnderecoSala, enderecoSala, urlLocal, setUrlLocal, endereco,
-    comecar, alimentar, falar, falarAgora, parar, destravar, saude,
+    comecar, alimentar, falar, finalizar, falarAgora, parar, destravar, saude,
     sanitize, limpar, cortar, temWebSpeech, MIN_FRASE
   };
 })();

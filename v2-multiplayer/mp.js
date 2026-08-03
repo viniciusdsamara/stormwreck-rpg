@@ -2157,18 +2157,117 @@ function enterGame(){
     $('#charsBtn').onclick = () => $('#sidebar').classList.toggle('mobile-open');   // fichas no mobile
     $('#sidebarCloseBtn').onclick = () => $('#sidebar').classList.remove('mobile-open');
     $('#sfxBtn').onclick = toggleSfx;          // efeitos (teste)
+    wireVoiceModal();                          // narração falada (por aparelho)
     G_WIRED = true;
   }
   if (!FX_SEEDED){ fxSeedSeen(ROOM.state||{}); FX_SEEDED = true; }   // não re-toca fx recentes ao (re)carregar a página
   if (!ROLLS_DEFAULTED){ ROLLS_DEFAULTED = true;   // no celular o painel de rolagens é overlay → começa fechado (abre no ⚄)
     if (window.innerWidth <= 1100){ const gl=$('.game-layout'); if (gl) gl.classList.add('rolls-hidden'); } }
   updateSfxBtn();
+  updateTtsBtn();
   renderGame();
   if (amIAdmin()) processBacklog();   // ao entrar/voltar, processa ações pendentes
 }
 // ---------------- SONS (teste) — diffing do estado dispara os SFX em todos ----------------
 function toggleSfx(){ if (typeof SFX==='undefined') return; SFX.setEnabled(!SFX.isEnabled()); updateSfxBtn(); if (SFX.isEnabled()) SFX.turn(); }
 function updateSfxBtn(){ const b = document.getElementById('sfxBtn'); if (b && typeof SFX!=='undefined') b.textContent = SFX.isEnabled() ? '🔊' : '🔇'; }
+
+// ---------------- VOZ DO MESTRE (tts.js) ----------------
+// O botão 🗣️ abre o painel em vez de só ligar/desligar: o toque do usuário é o
+// que destrava o áudio no iOS e no Chrome, e no painel ele já escolhe motor e
+// voz. Todo mundo vê — cada aparelho decide se quer ouvir.
+function updateTtsBtn(){
+  const b = document.getElementById('ttsBtn');
+  if (!b || typeof TTS === 'undefined') return;
+  const ligado = TTS.ligado();
+  b.textContent = ligado ? '🗣️' : '🔕';
+  b.title = ligado ? `Narração falada: ligada (${TTS.motor()})` : 'Narração falada: desligada';
+}
+function openVoiceModal(){
+  if (typeof TTS === 'undefined') return;
+  TTS.destravar();                      // aproveita este clique para liberar o áudio
+  $('#voiceModalBack').classList.add('open');
+  renderVoiceModal();
+}
+function closeVoiceModal(){ $('#voiceModalBack').classList.remove('open'); }
+
+function renderVoiceModal(){
+  if (typeof TTS === 'undefined') return;
+  $('#ttsOn').checked = TTS.ligado();
+  $('#ttsEngine').value = TTS.motorPref();
+  $('#ttsRate').value = TTS.rate();
+  $('#ttsRateVal').textContent = TTS.rate().toFixed(2);
+
+  // vozes do navegador (chegam assíncronas — o onvoiceschanged re-renderiza)
+  const vozes = TTS.vozesNavegador();
+  const sel = $('#ttsVoice');
+  sel.innerHTML = vozes.length
+    ? vozes.map(v => `<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(v.name)}</option>`).join('')
+    : '<option value="">nenhuma voz em português neste aparelho</option>';
+  if (TTS.vozNav()) sel.value = TTS.vozNav();
+
+  const motor = TTS.motor();
+  $('#ttsVoiceField').style.display = (TTS.motorPref() === 'piper') ? 'none' : '';
+  $('#ttsEngineNote').textContent =
+    motor === 'piper'     ? 'Usando o servidor de voz da mesa.'
+  : motor === 'navegador' ? 'Usando a voz do próprio navegador.'
+  : TTS.ligado()          ? 'Sem motor disponível — escolha uma voz do navegador ou peça o servidor ao Mestre.'
+  :                         'Desligada neste aparelho.';
+
+  // bloco do servidor: só o admin, porque o endereço vale pra mesa inteira
+  $('#ttsServerSec').style.display = amIAdmin() ? '' : 'none';
+  if (amIAdmin()) $('#ttsUrl').value = TTS.urlLocal() || TTS.enderecoSala() || '';
+}
+
+function wireVoiceModal(){
+  if (typeof TTS === 'undefined') return;
+  $('#ttsBtn').onclick = openVoiceModal;
+  $('#voiceCloseBtn').onclick = closeVoiceModal;
+  $('#voiceModalBack').onclick = e => { if (e.target.id === 'voiceModalBack') closeVoiceModal(); };
+  $('#ttsOn').onchange     = () => { TTS.setLigado($('#ttsOn').checked); updateTtsBtn(); renderVoiceModal(); };
+  $('#ttsEngine').onchange = () => { TTS.setMotorPref($('#ttsEngine').value); updateTtsBtn(); renderVoiceModal(); };
+  $('#ttsVoice').onchange  = () => TTS.setVozNav($('#ttsVoice').value);
+  $('#ttsRate').oninput    = () => { TTS.setRate(parseFloat($('#ttsRate').value)); $('#ttsRateVal').textContent = TTS.rate().toFixed(2); };
+  $('#ttsSampleBtn').onclick = () => {
+    if (!TTS.ligado()){ TTS.setLigado(true); $('#ttsOn').checked = true; updateTtsBtn(); renderVoiceModal(); }
+    TTS.falarAgora('O vento uiva entre as velas. Nuvens cor de brasa se enrolam sobre o mastro.');
+  };
+  $('#ttsTestBtn').onclick   = ttsTestarServidor;
+  $('#ttsShareBtn').onclick  = ttsCompartilharServidor;
+  // o catálogo de vozes do Web Speech chega depois do load em quase todo navegador
+  if (TTS.temWebSpeech){
+    try { window.speechSynthesis.onvoiceschanged = () => { if ($('#voiceModalBack').classList.contains('open')) renderVoiceModal(); }; } catch(e){}
+  }
+}
+
+async function ttsTestarServidor(){
+  const nota = $('#ttsServerNote');
+  const url = $('#ttsUrl').value.trim();
+  nota.textContent = 'Testando…';
+  const h = await TTS.saude(url);
+  if (!h.ok){ nota.innerHTML = `❌ ${escapeHtml(h.error)}`; return; }
+  TTS.setUrlLocal(url);                 // guarda para esta máquina
+  nota.innerHTML = `✅ Conectado — motor ${escapeHtml(h.engine)}, voz ${escapeHtml(h.voice||'?')}, `
+                 + `áudio ${escapeHtml(h.format||'?')}.`
+                 + (h.engine === 'mock' ? '<br>⚠ Modo simulado: vai sair um bipe, não uma voz.' : '');
+  updateTtsBtn(); renderVoiceModal();
+}
+
+// Publica o endereço no rooms.state. É isto que faz o celular de cada jogador
+// receber a voz sem ninguém configurar nada do lado deles.
+async function ttsCompartilharServidor(){
+  if (!amIAdmin()) return;
+  const nota = $('#ttsServerNote');
+  const url = $('#ttsUrl').value.trim();
+  const h = await TTS.saude(url);
+  if (!h.ok){ nota.innerHTML = `❌ Não publiquei: ${escapeHtml(h.error)}`; return; }
+  TTS.setUrlLocal(url);
+  const st = ROOM.state || {};
+  st.voiceUrl = url;
+  await saveState(st);
+  nota.innerHTML = '✅ Publicado. Os outros aparelhos já podem ligar o 🗣️ — não precisam colar nada.';
+  renderVoiceModal();
+}
 // dado 3D para QUALQUER rolagem nova (não só o fluxo [ROLL]): ataques no tabuleiro,
 // magias e rolagens dos inimigos passam a aparecer na tela, espelhados a todos.
 let DICE_SEEN_COUNT = -1;
@@ -2264,6 +2363,7 @@ function mpCharCard(c, active, idx, luPending){
 
 // --- digitação do Mestre (efeito "sendo escrito", local em cada cliente) ---
 let TYPING = false, typeTimer = null, revealedCount = -1, localBusy = false, typingLen = 0;
+let TTS_ULTIMA_FALA = null;   // evita repetir a fala se o render rodar duas vezes
 function clearTyping(){ if (typeTimer){ clearInterval(typeTimer); typeTimer = null; } TYPING = false; }
 function msgHtml(m){
   if (m.role==='scene') return `<div style="align-self:center;font-family:var(--font-mono);font-size:0.74rem;letter-spacing:0.1em;color:var(--ember)">${escapeHtml(m.text)}</div>`;
@@ -2289,6 +2389,14 @@ function renderNarrative(st){
   }
   // anima a última fala do Mestre (mesmo durante "busy", para a narração ser digitada)
   const animate = !!last && last.role==='dm' && revealedCount < hist.length;
+  // Fala nova chegando pelo estado (é o caso dos JOGADORES: a engine roda no
+  // Mestre e eles recebem o texto pronto). No cliente do Mestre isto não
+  // dispara — lá o STREAMED_DONE já zerou o `animate` logo acima, e a voz saiu
+  // frase a frase durante o streaming.
+  if (animate && typeof TTS !== 'undefined' && last.text !== TTS_ULTIMA_FALA){
+    TTS_ULTIMA_FALA = last.text;
+    TTS.comecar(); TTS.falar(last.text);
+  }
   // já estou digitando exatamente esta fala? não reconstruo (preservo o que apareceu)
   if (TYPING && animate && typingLen === hist.length) return;
   clearTyping();   // para qualquer timer órfão antes de reconstruir
@@ -2797,6 +2905,9 @@ function applyCombatLayout(st){
 function renderGame(){
   try { LAST_RENDER_AT = Date.now(); } catch(e){}   // carimbo p/ o vigia de travamento
   const st = ROOM.state || {};
+  // endereço do servidor de voz publicado pelo Mestre: chega junto com o estado,
+  // então nenhum jogador precisa configurar nada no próprio aparelho
+  if (typeof TTS !== 'undefined') TTS.setEnderecoSala(st.voiceUrl || '');
   applyCombatLayout(st);   // reflui o layout quando entra/sai de combate
   if (revealedCount < 0) revealedCount = (st.history||[]).length;   // não anima o histórico já existente
   if (st.busy) localBusy = false;                                   // a engine assumiu: solta o lock otimista
@@ -3872,12 +3983,15 @@ async function callDm(st, extraUser){
   }
   // saída mais curta no modo econômico (output do Haiku custa 5× a entrada)
   try {
+    if (typeof TTS !== 'undefined') TTS.comecar();   // narração nova: cala a anterior
     const bruta = await callClaudeMp(msgs, buildMpSystemPrompt(st), mpEconomy()?256:512, 'play', dmStreamShow);
     const reply = mpFixCombatStart(bruta, st);
     STREAMED_DONE = (reply || '').replace(/\[[^\]]*\]/g, '').trim();   // já foi lida na tela; não re-digitar
+    // fecha a fala: pelo streaming, se houve; senão pela resposta inteira (nuvem)
+    if (typeof TTS !== 'undefined'){ TTS_ULTIMA_FALA = STREAMED_DONE; TTS.finalizar(bruta); }
     return reply;
   }
-  catch (e){ dmStreamClear(); STREAMED_DONE = null; return `*(O Mestre tropeçou: ${e.message})*`; }
+  catch (e){ dmStreamClear(); STREAMED_DONE = null; if (typeof TTS !== 'undefined') TTS.parar(); return `*(O Mestre tropeçou: ${e.message})*`; }
 }
 
 // Quando a cena vira luta, o Mestre deveria emitir [COMBAT_START:id]. Na prática
@@ -3908,6 +4022,10 @@ let STREAMED_DONE = null;
 let STREAM_TXT = null;        // narração em transmissão (já limpa); null = não está transmitindo
 
 function dmStreamShow(parcial){
+  // A voz recebe o texto BRUTO, não o STREAM_TXT: o tts.js tem o próprio
+  // saneamento, feito para não deslocar o que já foi falado. Alimentar com o
+  // texto já mexido aqui misturaria duas limpezas diferentes.
+  if (typeof TTS !== 'undefined') TTS.alimentar(parcial || '');
   STREAM_TXT = (parcial || '')
     .replace(/\[[^\]]*\]/g, '')                // marcadores completos
     .replace(/\[[^\]]*$/, '')                  // marcador ainda pela metade no fim

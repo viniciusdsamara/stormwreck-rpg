@@ -49,6 +49,11 @@ de D&D 5e — "Dragons of Stormwreck Isle" — mecanicamente fiel ao Livro do Jo
 - `creation-mp.js` — criação de personagem (guiada + conversa com a IA), portada do V1, devolve a ficha via callback.
 - `ai.js` — **motor da IA**: `AI.chat()` despacha entre **Anthropic** (Edge Function `dm`) e **Ollama** (local). Também tem `repairMarkers()`, que conserta a saída de modelos locais. Único ponto de saída para a IA no V2.
 - `test-ollama.js` — mede se um modelo local consegue seguir o protocolo de marcadores. Roda no Node: `node test-ollama.js [modelo] [repetições]`.
+- `tts.js` — **voz do Mestre**: motores `navegador` (Web Speech) e `piper`, preferência por dispositivo. Fala frase a frase durante o streaming. Ver `VOZ.md`.
+- `piper-server.js` — servidor de voz local (roda na máquina do Mestre, como o Ollama). Sintetiza uma vez e serve a mesa toda. `--mock` sobe um bipe pra testar sem o Piper instalado.
+- `iniciar-mesa.js` / `iniciar-mesa.bat` — sobe voz + túnel `cloudflared` e copia a URL pronta pro painel do Mestre.
+- `voz-teste.html` — ferramenta de decisão: fala um trecho real da campanha com todas as vozes do aparelho, marcando quais são neurais. Abra no Chrome, no Edge e no celular — o catálogo muda em cada um.
+- `VOZ.md` — instalação e operação da narração falada.
 - `rules.js`, `campaign.js`, `game.js` — **cópias** do V1 (reaproveitadas; `game.js` foi copiado mas a V2 usa principalmente rules/campaign + mp.js/creation-mp.js). Atenção: o `index.html` do V2 **não carrega** o `game.js`.
 - `serve.js` — servidor estático de dev (porta 5180).
 - `README.md` — decisões e plano das fases.
@@ -252,11 +257,53 @@ Ao testar o adaptador, chame por `callClaudeMp` e não por `AI.chat()` direto �
 
 ---
 
+---
+
+## 5c. Voz do Mestre (narração falada)
+
+Detalhe completo em `v2-multiplayer/VOZ.md`. O essencial pra quem pega o projeto:
+
+**Por que existe servidor + túnel, e não "cada aparelho fala sozinho".** Celular não
+roda Piper (falta CPU e binário), e a página é HTTPS — não pode chamar `http://`.
+O `localhost` é a única exceção da regra, o que salva a máquina do Mestre e não salva
+as dos outros; **IP de LAN não tem essa isenção**, mesma casa ou não. Então a máquina
+do Mestre sintetiza uma vez e serve a mesa, publicada por `cloudflared`. O túnel
+conecta de saída: nada de porta no roteador.
+
+**O endereço não é por dispositivo.** Diferente da escolha de motor da IA, a URL do
+servidor de voz viaja no `rooms.state` (`st.voiceUrl`) — o Mestre cola uma vez e
+nenhum jogador configura nada. Existe um override local (`ttsPiperUrl`) só pra máquina
+do próprio Mestre usar `localhost` sem depender do túnel.
+
+**Três armadilhas já pagas, não repetir:**
+1. **Range requests.** O Safari do iPhone pede `Range: bytes=0-1` antes de tocar e
+   desiste se vier `200` em vez de `206`. Com celular na mesa, é requisito.
+2. **Saneamento estável no streaming.** A voz sai frase a frase e um contador marca o
+   que já foi falado; se o texto limpo mudar de tamanho no começo, o contador desalinha
+   e a narração é falada **duas vezes**. Foi o que o `*` de itálico causou — ele é
+   caractere comum até o par fechar, e aí some. A regra: durante o streaming, CORTAR no
+   abridor pendente (`[` sem `]`, `*` ímpar) em vez de deixá-lo passar. Coberto por
+   teste (72 combinações de tamanho de pedaço × 8 narrações).
+3. **`TTS.finalizar()` em vez de `TTS.falar(reply)`** no cliente do Mestre. A resposta
+   final não é igual ao que foi transmitido — o `mpFixCombatStart` reescreve o texto —
+   e essa diferença desalinha o mesmo contador.
+
+**Voz nunca trava partida:** Piper fora do ar cai pro navegador, autoplay bloqueado
+cala a boca, nada estoura pra fora.
+
+---
+
 ### O que AINDA NÃO foi testado ao vivo
 Tudo do V2 foi verificado por sintaxe + render no preview, mas **o fluxo multiplayer com 2 contas
 logadas (criar sala → entrar pelo link → criar personagens → iniciar → agir em tempo real) ainda
 não foi testado de ponta a ponta pelo usuário.** Esse é o teste-chave pendente. A conta
 `dorta333@hotmail.com` existe e está **pendente** (bloqueada) — autorizar no `admin.html` se quiser usá-la como 2º jogador.
+
+**A voz também.** Toda a camada foi validada no Node contra o servidor em modo simulado
+(fila, streaming frase a frase, Range, cache, dedupe, degradação com o servidor fora do
+ar). Mas **ninguém ouviu o Piper de verdade ainda** — falta o usuário instalar o binário
+e a voz `pt_BR-faber-medium`, e falta escolher a voz na `voz-teste.html`. O túnel
+`cloudflared` também nunca subiu de verdade: só o caminho `--sem-tunel` foi exercitado.
 
 ---
 

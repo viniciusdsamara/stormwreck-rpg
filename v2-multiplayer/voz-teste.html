@@ -137,16 +137,22 @@
     </p>
   </div>
 
-  <h2>5 · Piper local (fase 2)</h2>
+  <h2>5 · Piper local</h2>
   <div class="card">
     <p class="lead" style="margin-top:0">
-      Ainda não construído. Quando o wrapper local existir, este botão vai sintetizar o mesmo
-      trecho com o Piper pra você comparar A/B com as vozes acima, no mesmo texto.
+      Suba o servidor de voz na sua máquina (<code>node piper-server.js</code>, ou o
+      <code>iniciar-mesa.bat</code>) e clique abaixo pra ouvir o <b>mesmo trecho</b> com o Piper —
+      comparação A/B honesta com as vozes do navegador, no mesmo texto e na mesma velocidade.
+      Sem o Piper instalado, <code>node piper-server.js --mock</code> sobe um bipe só pra conferir
+      que o encanamento está de pé.
     </p>
-    <div class="row">
-      <button class="btn ghost" id="btnPiper">⚙ Procurar Piper em localhost:5190</button>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn ghost" id="btnPiper">⚙ Procurar servidor</button>
+      <button class="btn" id="btnPiperPlay" disabled>▶ Falar com o Piper</button>
       <span class="diag" id="piperSt">não testado</span>
     </div>
+    <label for="piperUrl">Endereço (o servidor imprime esta linha ao subir)</label>
+    <input type="text" id="piperUrl" value="http://localhost:5190" autocomplete="off">
   </div>
 
   <h2>6 · Como decidir</h2>
@@ -337,19 +343,53 @@ function ouvirTodas(){
   });
 }
 
-// ---------------- Piper (fase 2) ----------------
+// ---------------- Piper ----------------
+// A URL colada pode vir com o token (…?k=abc). Separo aqui, igual o tts.js faz.
+function piperPartes(){
+  try {
+    const u = new URL($('#piperUrl').value.trim());
+    return { base: u.origin + u.pathname.replace(/\/+$/, ''), token: u.searchParams.get('k') || '' };
+  } catch(e){ return null; }
+}
 async function acharPiper(){
   const st = $('#piperSt');
+  const p = piperPartes();
+  if (!p){ st.innerHTML = '<span class="bad">endereço inválido</span>'; return; }
   st.textContent = 'procurando…'; st.className = 'diag';
   try {
-    const r = await fetch('http://localhost:5190/health', { method:'GET' });
+    const r = await fetch(p.base + '/health');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json().catch(()=> ({}));
-    st.innerHTML = `<span class="ok">✔ encontrado${j.voice ? ' — voz ' + esc(j.voice) : ''}</span>`;
+    const aviso = j.engine === 'mock' ? ' <span class="warn">(modo simulado: sai bipe, não voz)</span>' : '';
+    st.innerHTML = `<span class="ok">✔ ${esc(j.engine||'?')} — voz ${esc(j.voice||'?')}, ${esc(j.format||'?')}</span>${aviso}`;
+    $('#btnPiperPlay').disabled = false;
   } catch (e){
-    st.innerHTML = `<span class="warn">não encontrado (esperado — o wrapper ainda não existe). `
-                 + `Erro: ${esc(e.message)}</span>`;
+    st.innerHTML = `<span class="warn">não encontrado — ${esc(e.message)}. O servidor está rodando?</span>`;
+    $('#btnPiperPlay').disabled = true;
   }
+}
+// Toca frase a frase, pelo mesmo caminho que o jogo usa: uma requisição por
+// frase, tocando em sequência.
+let piperFila = [];
+async function falarPiper(){
+  const p = piperPartes(); if (!p) return;
+  parar();
+  const frases = splitFrases(ttsSanitize($('#txt').value));
+  if (!frases.length) return;
+  FILA = frases; IDX = -1; pintarNow();
+  piperFila = frases.slice();
+  const proxima = () => {
+    const f = piperFila.shift();
+    if (!f){ IDX = FILA.length; pintarNow(); return; }
+    IDX = FILA.length - piperFila.length - 1; pintarNow();
+    const a = new Audio(`${p.base}/speak?k=${encodeURIComponent(p.token)}&text=${encodeURIComponent(f)}`);
+    a.playbackRate = parseFloat($('#rate').value);
+    a.volume = parseFloat($('#vol').value);
+    a.onended = proxima;
+    a.onerror = () => { $('#piperSt').innerHTML = '<span class="bad">falhou ao tocar (token errado?)</span>'; };
+    a.play().catch(()=>{});
+  };
+  proxima();
 }
 
 // ---------------- montagem ----------------
@@ -372,6 +412,7 @@ function init(){
   $('#btnAll').onclick  = ouvirTodas;
   $('#btnStop').onclick = parar;
   $('#btnPiper').onclick = acharPiper;
+  $('#btnPiperPlay').onclick = falarPiper;
 
   $('#vozes').onclick = e => {
     const b = e.target.closest('[data-play]');
