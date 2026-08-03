@@ -24,6 +24,59 @@ falharam vale tanto quanto o das que deram certo — evita repetir o erro.
 
 ---
 
+## 2026-08-03 — O Piper saiu do papel: instalado, ouvido e medido
+
+**O que mudou.** Nenhuma linha de código da voz. O que mudou é que ela **existe de
+verdade** nesta máquina, e os números que faltavam foram medidos. A branch também
+recebeu o `master` por merge.
+
+**Por quê.** A entrada anterior deixou três pendências, todas do tipo "só o usuário
+resolve": Piper nunca instalado, túnel nunca levantado, voz nunca escolhida. A
+primeira caiu.
+
+**Instalado (Windows, via winget e download direto):**
+
+| O quê | Versão / origem |
+|---|---|
+| Piper | `piper_windows_amd64.zip` 2023.11.14-2 → `v2-multiplayer/piper/` |
+| Voz | `pt_BR-faber-medium` (63 MB) do HuggingFace → `v2-multiplayer/vozes/` |
+| cloudflared | 2026.7.3 |
+| ffmpeg | 8.1.2 |
+
+**Medido com a voz real** (antes só existia o `--mock`):
+
+- **Real-time factor 0,048** — 5,77 s de áudio em 0,28 s de CPU. ~20× mais rápido
+  que tempo real. Latência de voz não é problema, e a decisão de deixar a GPU de
+  fora se confirma.
+- `/health` responde `engine: piper`, `format: mp3` — o ffmpeg foi detectado.
+- Uma frase = **36,8 KB de MP3 para 4,5 s** (~490 KB/min), como o `VOZ.md` previa.
+- **Cache confere:** 640 ms na 1ª chamada, **2 ms** na repetição, e os dois
+  downloads são byte a byte idênticos.
+- Token errado → **403**. `Range: bytes=0-1` → **206** (o que o Safari do iPhone
+  exige).
+
+**Merge do master na branch.** Conflito único e trivial — o bloco de tags de
+script, porque as duas linhas mexeram nos carimbos de cache. Resolvido unificando
+**todos** os arquivos em `20260803b`. Carimbos diferentes entre arquivos fazem o
+navegador servir um misto de cache novo e velho; isso já custou um "a mudança não
+apareceu" no dia anterior. `mp.js` mesclou sozinho. `validate.js` 33/33.
+
+**Pendente.**
+- **O túnel continua sem nunca ter subido.** O `cloudflared` está instalado, mas
+  levantar um túnel expõe a máquina à internet (protegida por token) — decisão do
+  usuário, não do assistente.
+- **A voz ainda não foi escolhida.** O `pt_BR-faber-medium` foi instalado por ser
+  o que o `VOZ.md` indica; a `voz-teste.html` compara alternativas e ninguém rodou.
+- **A integração em jogo não foi ouvida.** Servidor e síntese estão provados
+  isoladamente; falta uma partida real com o 🗣️ ligado.
+- A branch **ainda não foi para o `master`**, então a `voz-teste.html` não abre no
+  celular pela URL do Pages.
+
+**Arquivos:** `piper/` e `vozes/` (ignorados pelo git), `v2-multiplayer/index.html`
+(carimbos), `v2-multiplayer/mp.js` (BUILD), `MUDANCAS.md`.
+
+---
+
 ## 2026-08-03 — Este diário passa a existir
 
 **O que mudou.** Criado o `MUDANCAS.md` e amarrado no `CLAUDE.md` (que todo chat
