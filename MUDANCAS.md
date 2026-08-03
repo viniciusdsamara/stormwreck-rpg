@@ -61,10 +61,19 @@ script, porque as duas linhas mexeram nos carimbos de cache. Resolvido unificand
 navegador servir um misto de cache novo e velho; isso já custou um "a mudança não
 apareceu" no dia anterior. `mp.js` mesclou sozinho. `validate.js` 33/33.
 
+**O túnel subiu — e o lançador estava quebrado.** Na primeira tentativa o
+`iniciar-mesa.js` morreu com `'C:\Program' não é reconhecido como um comando`.
+Causa: `spawn(..., { shell: true })` no Windows manda **uma linha só** pro
+`cmd.exe`, que quebra no primeiro espaço — e o node mora em
+`C:\Program Files\nodejs\`. Corrigido pondo aspas no comando e nos argumentos
+quando há espaço. Era um bug invisível em qualquer máquina cujo node estivesse
+num caminho sem espaço; só apareceu rodando de verdade aqui.
+
+Com ele de pé, o túnel foi verificado de fora: `/health` 200, `/speak` **200 com
+`audio/mpeg`, 37 KB em 0,89 s** (ida à internet + síntese + volta), `Range` 206 e
+token errado 403. Um `.bat` de duplo clique agora sobe voz + túnel e copia a URL.
+
 **Pendente.**
-- **O túnel continua sem nunca ter subido.** O `cloudflared` está instalado, mas
-  levantar um túnel expõe a máquina à internet (protegida por token) — decisão do
-  usuário, não do assistente.
 - **A voz ainda não foi escolhida.** O `pt_BR-faber-medium` foi instalado por ser
   o que o `VOZ.md` indica; a `voz-teste.html` compara alternativas e ninguém rodou.
 - **A integração em jogo não foi ouvida.** Servidor e síntese estão provados

@@ -35,7 +35,13 @@ function existe(cmd){
 }
 
 function subir(nome, cmd, args, aoSair){
-  const p = spawn(cmd, args, { cwd: __dirname, stdio: ['ignore','pipe','pipe'], shell: process.platform === 'win32' });
+  const win = process.platform === 'win32';
+  // Com shell:true no Windows tudo vira UMA LINHA pro cmd.exe, que quebra no
+  // primeiro espaço. E o node costuma morar em "C:\Program Files\nodejs\" —
+  // dava "'C:\Program' não é reconhecido como um comando". Aspas resolvem.
+  const aspas = s => (win && /\s/.test(s) && !/^".*"$/.test(s)) ? `"${s}"` : s;
+  const p = spawn(aspas(cmd), win ? args.map(aspas) : args,
+                  { cwd: __dirname, stdio: ['ignore','pipe','pipe'], shell: win });
   filhos.push(p);
   p.on('error', e => ruim(`${nome}: ${e.message}`));
   if (aoSair) p.on('close', c => aoSair(c));
